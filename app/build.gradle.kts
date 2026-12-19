@@ -16,6 +16,13 @@ val s4ApplicationId = providers.gradleProperty("S4_APPLICATION_ID")
 val s4VersionCode = providers.gradleProperty("S4_VERSION_CODE")
 val s4VersionName = providers.gradleProperty("S4_VERSION_NAME")
 
+// The commit the APK is built from, named in its manifest (#30). Outside a git
+// checkout it is "unknown", and verify-release refuses such an APK.
+val sourceCommit = providers.exec {
+    commandLine("git", "rev-parse", "HEAD")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { it.trim().ifEmpty { "unknown" } }
+
 val hostJniDir = layout.buildDirectory.dir("host-jni")
 
 // Builds a host (macOS) dylib of slip39_jni from the vendored sources so the
@@ -56,6 +63,7 @@ android {
         versionName = s4VersionName.get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["sourceCommit"] = sourceCommit.get()
 
         ndk {
             // minSdk 26 admits 32-bit ARM devices, so armeabi-v7a must ship or

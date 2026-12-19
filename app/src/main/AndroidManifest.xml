@@ -15,6 +15,12 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.S4">
+        <!-- The commit this APK is built from (#30); tools/release/verify-release.sh
+             checks it against the checkout. -->
+        <meta-data
+            android:name="com.s4.source_commit"
+            android:value="${sourceCommit}" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">

@@ -16,7 +16,6 @@
 
 package com.s4.ui
 
-import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,18 +31,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.s4.R
 import com.s4.guide.RecoveryGuide
 import com.s4.ui.components.S4HeaderBar
 import com.s4.ui.theme.MonoMeta
-import kotlinx.coroutines.launch
 
 /**
  * The Recovery Guide (R3) — the verbatim-copyable artifact the user hand-writes
@@ -53,8 +49,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
     val session by viewModel.session.collectAsState()
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     var showCopyWarning by remember { mutableStateOf(false) }
 
@@ -101,9 +96,7 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
 
         // ── Actions ────────────────────────────────────────────────────────
         val copyGuide: () -> Unit = {
-            scope.launch {
-                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("S4 recovery guide", text)))
-            }
+            SecretClipboard.copy(context, "S4 recovery guide", text)
             copied = true
         }
 

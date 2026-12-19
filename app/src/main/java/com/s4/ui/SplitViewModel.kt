@@ -144,6 +144,11 @@ class SplitViewModel : ViewModel() {
         _savedCode.value = null
     }
 
+    /** The activity is finishing: drop the split result with it (#27). */
+    override fun onCleared() {
+        dismissResult()
+    }
+
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }
 

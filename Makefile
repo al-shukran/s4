@@ -67,13 +67,14 @@ release:
 	@echo "Release APK: $(APK_RELEASE)"
 	@shasum -a 256 "$(APK_RELEASE)"
 
-# Build the release APK, then gate it: no network permissions and a valid
-# signature from the release keystore. Requires build-tools for aapt/apksigner.
-verify-release: release
-	@echo "== permissions =="
-	@$(AAPT) dump permissions "$(APK_RELEASE)"
-	@echo "== signature =="
-	@$(APKSIGNER) verify --print-certs "$(APK_RELEASE)"
+# Build the release APK from a clean checkout, then gate it: only the allowed
+# permissions, signed by the S4 release key (tools/release/signing-cert.sha256),
+# built from this commit. Prints the provenance record to publish with the
+# release. Requires build-tools for aapt/apksigner.
+verify-release:
+	@test -z "$$(git status --porcelain)" || { echo "error: commit or stash changes first; a release names its commit"; exit 1; }
+	$(MAKE) release
+	@tools/release/verify-release.sh "$(APK_RELEASE)" "$(BUILD_TOOLS)"
 
 unit:
 	$(GRADLE) :app:testDebugUnitTest

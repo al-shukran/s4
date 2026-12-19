@@ -109,9 +109,10 @@ Entering too few shares (or a wrong or corrupted word) shows a clear error inste
 
 ## 8. Security notes
 
-- S4 never touches the network. Seed material lives in memory and is dropped when you leave the screen or the app closes — except for an opted-in stamping session, which is stored Keystore-encrypted, PIN-gated, and self-expires after 7 days (lazy expiry makes it unreadable; a background alarm + boot receiver scrub the bytes). Secrets use plain `remember` (not `rememberSaveable`) and `android:allowBackup="false"`.
+- S4 never touches the network. Seed material lives only in memory. S4 drops the split results when you tap Done, leave them with Back, or the app closes; switching tabs keeps them so you can come back. Android cannot wipe text in memory, so copies can remain in the app's memory until it is reused or the app closes — except for an opted-in stamping session, which is stored Keystore-encrypted, PIN-gated, and self-expires after 7 days (lazy expiry makes it unreadable; a background alarm + boot receiver scrub the bytes). Secrets use plain `remember` (not `rememberSaveable`) and `android:allowBackup="false"`.
 - **PIN:** 6 digits, PBKDF2-HMAC-SHA256 120k + Keystore-encrypted `enc:iv:cipher:hmac` (AAD-bound, `KeystoreKeyRecovery`), 5-attempt 30s→24h monotonic lockout, fail-closed `PinUnreadable`. Inspired by Airgate's well-tested gap.
-- Copying shares (or a guide that embeds the wallet) to the clipboard requires an explicit confirmation first, because the clipboard is readable by other apps.
+- Copying shares (or a guide that embeds the wallet) to the clipboard requires an explicit confirmation first, because the clipboard is readable by other apps. The copy is marked sensitive (Android 13+ hides its preview), and S4 clears it 60 seconds later if the app is still running.
+- Seed, share and passphrase fields tell the keyboard not to learn, suggest or autofill what you type. On Android 14+, only accessibility tools such as screen readers can read S4's screens; other accessibility services cannot.
 - `FLAG_SECURE` blocks screenshots/recents. PIN screens themselves are also `FLAG_SECURE`.
 
 Dark variants of every screen are captured by `make screens-dark` (`…-dark.png` alongside each light capture, including `save-pin`, `results-saved`, `done-stamping`, `resume`, `settings-sessions`).

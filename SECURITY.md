@@ -22,6 +22,18 @@ This is a personal, single-maintainer project: expect an acknowledgment within 5
 
 Out of scope are third-party dependencies and the operating system; report those to their owners. Biometric unlock and PIN recovery are intentionally out of scope (offline, no account).
 
+## Verifying a release APK
+
+Every S4 release APK is signed by one key. Its certificate SHA-256 is:
+
+```
+342f72f092a52771243b250010bc0076b91249ef5c13761fa043d4eb4ac91f7b
+```
+
+The same value is in `tools/release/signing-cert.sha256`. Android build-tools show it with `apksigner verify --print-certs <apk>`. Releases after v0.2.0 also name the commit they were built from (manifest meta-data `com.s4.source_commit`). `tools/release/verify-release.sh <apk> <build-tools-dir>`, run from a clean checkout of that commit, checks the permissions, the signing key and the commit, then prints the provenance record (APK SHA-256, signer, commit) that is published with each release. `make verify-release` builds and checks a release this way.
+
+The build is not yet reproducible: a local build of the same commit does not give a byte-identical APK.
+
 ## Reporting a non-security bug
 
 Use the issue templates in `.github/ISSUE_TEMPLATE/`, and keep in mind the app's ground rules from `CONTRIBUTING.md`: no real secret material, no network, no persistence.

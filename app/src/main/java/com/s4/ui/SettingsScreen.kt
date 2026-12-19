@@ -43,13 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.s4.R
 import com.s4.data.repository.PinRepository
 import com.s4.data.repository.SessionRepository
 import com.s4.model.StampingSession
 import com.s4.ui.components.S4HeaderBar
+import com.s4.ui.pin.PinVerifyDialog
 import com.s4.ui.theme.RobotoMono
 import java.time.Instant
 import java.time.ZoneId
@@ -64,14 +67,28 @@ fun SettingsScreen(
     onManagePin: () -> Unit,
     onBack: () -> Unit,
 ) {
+    // The list keeps only what it shows (#27): the shares and entropy of every
+    // session are decrypted to read these fields, then dropped.
     val loadSessions = {
         sessionRepository.codes().mapNotNull { code ->
-            sessionRepository.load(code)?.let { code to it }
+            sessionRepository.load(code)?.summary(code)
         }
     }
     var sessions by remember { mutableStateOf(loadSessions()) }
     var wipeCode by remember { mutableStateOf<String?>(null) }
     var sessionNotice by remember { mutableStateOf("") }
+    // A saved session holds the full share set, so opening it asks for the
+    // PIN first, as Resume on the Split screen does (#15).
+    var pinCheckCode by remember { mutableStateOf<String?>(null) }
+    val openSession: (String) -> Unit = { code ->
+        when (val opened = openSavedSession(code, sessionRepository::load, loadSessions)) {
+            is SavedSessionOpen.Opened -> onOpenSession(code, opened.session)
+            is SavedSessionOpen.Unavailable -> {
+                sessions = opened.remaining
+                sessionNotice = SESSION_UNAVAILABLE
+            }
+        }
+    }
 
     Scaffold(
         topBar = { S4HeaderBar(showSettings = false, onSettingsClick = {}) },
@@ -146,20 +163,13 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    sessions.forEach { (code, session) ->
+                    sessions.forEach { session ->
                         SessionRow(
-                            code = code,
                             session = session,
                             onOpen = {
-                                when (val opened = openSavedSession(code, sessionRepository::load, loadSessions)) {
-                                    is SavedSessionOpen.Opened -> onOpenSession(code, opened.session)
-                                    is SavedSessionOpen.Unavailable -> {
-                                        sessions = opened.remaining
-                                        sessionNotice = SESSION_UNAVAILABLE
-                                    }
-                                }
+                                if (pinRepository.isPinSet()) pinCheckCode = session.code else openSession(session.code)
                             },
-                            onErase = { wipeCode = code },
+                            onErase = { wipeCode = session.code },
                         )
                     }
                     Text(
@@ -179,6 +189,19 @@ fun SettingsScreen(
                 Text("Back", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    pinCheckCode?.let { code ->
+        PinVerifyDialog(
+            repository = pinRepository,
+            title = stringResource(R.string.resume_pin_title),
+            description = stringResource(R.string.resume_pin_description),
+            onDismiss = { pinCheckCode = null },
+            onVerified = {
+                pinCheckCode = null
+                openSession(code)
+            },
+        )
     }
 
     if (wipeCode != null) {
@@ -213,8 +236,18 @@ internal sealed class SavedSessionOpen {
     data class Opened(val session: StampingSession) : SavedSessionOpen()
 
     /** The session is gone (expired since the list was built, or unreadable). */
-    data class Unavailable(val remaining: List<Pair<String, StampingSession>>) : SavedSessionOpen()
+    data class Unavailable(val remaining: List<SessionSummary>) : SavedSessionOpen()
 }
+
+/** What the Settings list shows of a saved session: no shares and no entropy. */
+internal data class SessionSummary(
+    val code: String,
+    val threshold: Int,
+    val shareCount: Int,
+    val createdAt: Long,
+)
+
+internal fun StampingSession.summary(code: String) = SessionSummary(code, threshold, shareCount, createdAt)
 
 /**
  * Opens a saved session from the Settings list. The list is built once, so a
@@ -224,15 +257,14 @@ internal sealed class SavedSessionOpen {
 internal fun openSavedSession(
     code: String,
     load: (String) -> StampingSession?,
-    listSessions: () -> List<Pair<String, StampingSession>>,
+    listSessions: () -> List<SessionSummary>,
 ): SavedSessionOpen =
     load(code)?.let { SavedSessionOpen.Opened(it) } ?: SavedSessionOpen.Unavailable(listSessions())
 
 /** One saved stamping session: its paper code, T/N, expiry date, and actions. */
 @Composable
 private fun SessionRow(
-    code: String,
-    session: StampingSession,
+    session: SessionSummary,
     onOpen: () -> Unit,
     onErase: () -> Unit,
 ) {
@@ -248,7 +280,7 @@ private fun SessionRow(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = code,
+                text = session.code,
                 style = MaterialTheme.typography.titleSmall,
                 fontFamily = RobotoMono,
                 fontWeight = FontWeight.Bold,
@@ -277,7 +309,7 @@ private fun SessionRow(
 
 private val expiryFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault())
 
-private fun expiryDate(session: StampingSession): String =
+private fun expiryDate(session: SessionSummary): String =
     Instant.ofEpochMilli(session.createdAt + SessionRepository.EXPIRE_AFTER_MILLIS)
         .atZone(ZoneId.systemDefault())
         .toLocalDate()

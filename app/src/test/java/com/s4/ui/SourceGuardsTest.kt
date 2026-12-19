@@ -75,4 +75,59 @@ class SourceGuardsTest {
         assertTrue("both must exist", controller >= 0 && gate >= 0)
         assertTrue("rememberNavController() must come before the lock gate", controller < gate)
     }
+
+    /** The argument list of every call to [function] in [text]. */
+    private fun calls(text: String, function: String): List<String> {
+        val result = mutableListOf<String>()
+        var start = text.indexOf("$function(")
+        while (start >= 0) {
+            var depth = 0
+            var end = start + function.length
+            do {
+                when (text[end]) {
+                    '(' -> depth++
+                    ')' -> depth--
+                }
+                end++
+            } while (depth > 0)
+            result += text.substring(start, end)
+            start = text.indexOf("$function(", end)
+        }
+        return result
+    }
+
+    /**
+     * #14: every text field outside the PIN screens and the resume-code field
+     * takes seed material, so it must use SecretKeyboardOptions. A new field
+     * that forgets it fails here.
+     */
+    @Test
+    fun secretTextFieldsUseSecretKeyboardOptions() {
+        val pinDir = File(mainSources, "com/s4/ui/pin")
+        val offenders = mainSources.walkTopDown()
+            .filter { it.extension == "kt" && !it.path.startsWith(pinDir.path) }
+            .flatMap { file ->
+                val text = file.readText()
+                listOf("OutlinedTextField", "BasicTextField", " TextField").flatMap { calls(text, it) }
+                    .filter { !it.contains("resumeCodeInput") && !it.contains("keyboardOptions = SecretKeyboardOptions") }
+                    .map { "${file.name}: ${it.lineSequence().first()}" }
+            }
+            .toList()
+        assertTrue("Secret fields must set keyboardOptions = SecretKeyboardOptions:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
+    /** #29: only SecretClipboard writes to the clipboard, so every copy is marked sensitive and cleared. */
+    @Test
+    fun onlySecretClipboardWritesTheClipboard() {
+        val offenders = mainSources.walkTopDown()
+            .filter { it.extension == "kt" && it.name != "SecretClipboard.kt" }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { i, line ->
+                    val writes = listOf("setClipEntry", "setPrimaryClip", "ClipData.new", "LocalClipboard").any { it in line }
+                    if (writes) "${file.name}:${i + 1}: ${line.trim()}" else null
+                }
+            }
+            .toList()
+        assertTrue("Copy through SecretClipboard.copy:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
 }

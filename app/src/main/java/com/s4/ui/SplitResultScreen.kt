@@ -16,7 +16,6 @@
 
 package com.s4.ui
 
-import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,8 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -78,7 +76,7 @@ fun SplitResultScreen(
 ) {
     val session = viewModel.session.collectAsState().value
     val savedCode = viewModel.savedCode.collectAsState().value
-    val clipboard = LocalClipboard.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
     var showCopyWarning by remember { mutableStateOf(false) }
@@ -246,9 +244,7 @@ fun SplitResultScreen(
                 message  = stringResource(R.string.copy_seed_message),
                 onConfirm = {
                     showCopyWarning = false
-                    scope.launch {
-                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("S4 seed shares", copyText)))
-                    }
+                    SecretClipboard.copy(context, "S4 seed shares", copyText)
                     copied = true
                 },
                 onDismiss = { showCopyWarning = false },
