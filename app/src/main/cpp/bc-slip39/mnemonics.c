@@ -309,35 +309,10 @@ int combine_shards_internal(
 );
 
 
-int combine_shards(
-    const slip39_shard *shards, // array of shard structures
-    uint16_t shards_count,      // number of shards in array
-    const char *passphrase,     // passphrase to unlock master secret
-    const char **passwords,     // passwords for the shards
-    uint8_t *buffer,            // working space, and place to return secret
-    uint32_t buffer_length      // total amount of working space
-) {
-    if(shards_count == 0) {
-        return ERROR_EMPTY_MNEMONIC_SET;
-    }
-    if(shards_count > MAX_SHARD_COUNT) {
-        return ERROR_INVALID_SHARD_SET;
-    }
-
-    slip39_shard working_shards[shards_count];
-    memcpy(working_shards, shards, sizeof(working_shards));
-
-    int result = combine_shards_internal(working_shards, shards_count, passphrase, passwords, buffer, buffer_length);
-
-    memset(working_shards,0, sizeof(working_shards));
-
-    return result;
-}
-
 /**
  * This version of combine shards potentially modifies the shard structures
  * in place, so it is for internal use only, however it provides the implementation
- * for both combine_shards and slip39_combine.
+ * for slip39_combine.
  */
 int combine_shards_internal(
     slip39_shard *shards,       // array of shard structures
