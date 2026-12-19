@@ -120,6 +120,15 @@ class Slip39Test {
     }
 
     @Test
+    fun roundTrip_thresholdOne_moreSharesThanThreshold() {
+        val secret = ByteArray(32) { (it * 5 + 1).toByte() }
+        val shares = Slip39.split(SplitParams(1, 4), secret)
+        for (count in 2..4) {
+            assertArrayEquals("$count shares", secret, Slip39.combine(shares.take(count)))
+        }
+    }
+
+    @Test
     fun roundTrip_16of16() {
         val secret = ByteArray(32) { (0xff - it).toByte() }
         val shares = Slip39.split(SplitParams(16, 16), secret)

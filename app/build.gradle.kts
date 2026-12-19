@@ -27,8 +27,20 @@ tasks.register<Exec>("buildHostSlip39") {
     outputs.dir(hostJniDir)
 }
 
+// Runs the native bounds tests (src/test/cpp) against the vendored sources
+// under AddressSanitizer and UndefinedBehaviorSanitizer.
+val hostNativeTestDir = layout.buildDirectory.dir("host-native-test")
+tasks.register<Exec>("hostNativeTest") {
+    workingDir = rootProject.projectDir
+    commandLine("bash", "tools/host-jni/native-test.sh", hostNativeTestDir.get().asFile.absolutePath)
+    inputs.dir("src/main/cpp")
+    inputs.dir("src/test/cpp")
+    inputs.file(rootProject.file("tools/host-jni/native-test.sh"))
+    outputs.dir(hostNativeTestDir)
+}
+
 tasks.withType<Test>().configureEach {
-    dependsOn("buildHostSlip39")
+    dependsOn("buildHostSlip39", "hostNativeTest")
 }
 
 android {
