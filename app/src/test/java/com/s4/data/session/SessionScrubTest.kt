@@ -21,11 +21,14 @@ import org.junit.Test
 
 class SessionScrubTest {
 
-    private fun scrub(locked: Boolean, hasSessions: Boolean = true): List<String> {
+    private fun scrub(locked: Boolean, hasSessions: Boolean = true, erased: Boolean = true): List<String> {
         val steps = mutableListOf<String>()
         SessionScrub.run(
             locked = locked,
-            eraseDue = { steps += "erase" },
+            eraseDue = {
+                steps += "erase"
+                erased
+            },
             hasSessions = { hasSessions },
             retryLater = { steps += "retry" },
             migrate = { steps += "migrate" },
@@ -39,6 +42,12 @@ class SessionScrubTest {
 
     @Test
     fun noTryIsArmedWithoutSessions() = assertEquals(listOf("erase"), scrub(locked = true, hasSessions = false))
+
+    @Test
+    fun aFailedEraseGetsAnotherTry() {
+        assertEquals(listOf("erase", "retry"), scrub(locked = true, hasSessions = false, erased = false))
+        assertEquals(listOf("erase", "migrate", "sweep", "retry"), scrub(locked = false, erased = false))
+    }
 
     @Test
     fun oldKeyDataMovesBeforeTheSweep() = assertEquals(listOf("erase", "migrate", "sweep"), scrub(locked = false))

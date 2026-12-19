@@ -374,6 +374,8 @@ class SessionStoreTest {
         assertTrue("the registry could not be rewritten while locked", prefs.contains("stamp_session_codes"))
 
         sessionStore.sweepExpired()
+        val pruned = store.readProtectedValueOrNull("stamp_session_codes").orEmpty()
+        assertFalse("the erased code must leave the registry", code in pruned)
         val fresh = sessionStore.save(session)!!
 
         assertNotEquals(code, fresh)
@@ -391,6 +393,62 @@ class SessionStoreTest {
         sessionStore.sweepExpired()
         assertEquals(session, sessionStore.load(code))
         lockedStore().eraseDue(wallNow = session.createdAt + 10_000L)
+
+        assertFalse(sessionStore.exists(code))
+    }
+
+    @Test
+    fun `a sweep running during a save keeps the new deadline and registry entry`() {
+        var sweep: Thread? = null
+        val first = prefs.commits + 1
+        prefs.onCommit = { index ->
+            if (index == first) {
+                // The sweep must wait for the save; without a shared lock it runs here.
+                sweep = Thread { sessionStore.sweepExpired() }.also {
+                    it.start()
+                    it.join(1_000)
+                }
+            }
+        }
+
+        val code = sessionStore.save(session)!!
+        sweep!!.join()
+
+        assertTrue("the deadline was dropped", prefs.contains(ERASE_AT + code))
+        assertEquals(listOf(code), sessionStore.codes())
+    }
+
+    @Test
+    fun `the erase deadline is on disk before the record`() {
+        val seen = mutableListOf<Set<String>>()
+        prefs.onCommit = { seen += prefs.all.keys.toSet() }
+
+        val code = sessionStore.save(session)!!
+
+        assertTrue(ERASE_AT + code in seen.first())
+        assertFalse("stamp_session_$code" in seen.first())
+    }
+
+    @Test
+    fun `a wall clock set back while locked erases every session`() {
+        val code = sessionStore.save(session)!!
+        val locked = lockedStore()
+        locked.eraseDue(wallNow = session.createdAt + 8_000L)
+
+        val tolerance = SessionStore.CLOCK_ROLLBACK_TOLERANCE_MS
+        locked.eraseDue(wallNow = session.createdAt + 8_000L - tolerance)
+        assertTrue("a small correction is kept", locked.exists(code))
+
+        locked.eraseDue(wallNow = session.createdAt + 8_000L - tolerance - 1)
+        assertFalse(locked.exists(code))
+        assertTrue(prefs.all.keys.none { it.startsWith(ERASE_AT) })
+    }
+
+    @Test
+    fun `a wall clock set back past the save erases while locked`() {
+        val code = sessionStore.save(session)!!
+
+        lockedStore().eraseDue(wallNow = session.createdAt - SessionStore.CLOCK_ROLLBACK_TOLERANCE_MS - 1)
 
         assertFalse(sessionStore.exists(code))
     }

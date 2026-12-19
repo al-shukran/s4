@@ -49,18 +49,20 @@ internal object SessionScrub {
      */
     fun run(
         locked: Boolean,
-        eraseDue: () -> Unit,
+        eraseDue: () -> Boolean,
         hasSessions: () -> Boolean,
         retryLater: () -> Unit,
         migrate: () -> Unit,
         sweepAndRearm: () -> Unit,
     ) {
-        eraseDue()
+        // A failed commit can drop the record from memory but not from disk.
+        val erased = eraseDue()
         if (locked) {
-            if (hasSessions()) retryLater()
+            if (!erased || hasSessions()) retryLater()
             return
         }
         migrate()
         sweepAndRearm()
+        if (!erased) retryLater()
     }
 }
