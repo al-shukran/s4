@@ -382,8 +382,36 @@ class SessionStoreTest {
         assertNotNull(clocked.load(fresh))
     }
 
+    @Test
+    fun `a Keystore failure while reading the expiry clock does not wipe sessions`() {
+        val wall = 1_000_000L
+        val elapsed = 0L
+        val clocked = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { wall }, { elapsed }))
+        val first = clocked.save(session.copy(createdAt = clocked.now()))!!
+        val second = clocked.save(session.copy(createdAt = clocked.now()))!!
+
+        // A new process whose Keystore fails only for the clock anchor.
+        val flaky = ProtectedPrefsStore(prefs, ThrowsForKey("stamp_clock"))
+        val restarted = SessionStore(prefs, flaky, 7 * DAY, SessionStore.expiryClock(flaky, { wall }, { elapsed }))
+
+        assertNotNull(restarted.load(first))
+        assertEquals(setOf(first, second), restarted.storedCodes().toSet())
+    }
+
     private companion object {
         const val DAY = 24L * 60 * 60 * 1000
+    }
+
+    /** A [PrefsCrypto] whose HMAC throws for values stored under [key], as a failing Keystore does. */
+    private class ThrowsForKey(private val key: String) : PrefsCrypto {
+        private val delegate = JvmPrefsCrypto()
+        override fun encrypt(data: ByteArray, aad: ByteArray): Pair<ByteArray, ByteArray> = delegate.encrypt(data, aad)
+        override fun decrypt(ciphertext: ByteArray, iv: ByteArray, aad: ByteArray): ByteArray =
+            delegate.decrypt(ciphertext, iv, aad)
+        override fun hmac(data: ByteArray): ByteArray {
+            if (String(data, Charsets.ISO_8859_1).startsWith(key)) throw IllegalStateException("keystore failed")
+            return delegate.hmac(data)
+        }
     }
 
     /** A [PrefsCrypto] that throws on the nth encrypt call (1-based). */

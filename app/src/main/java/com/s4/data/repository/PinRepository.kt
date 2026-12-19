@@ -58,7 +58,7 @@ class PinRepository(
 
     fun incrementPinFailedAttempts(): Int = pinStore.incrementPinFailedAttempts()
 
-    fun recordFailedPinAttempt(): PinThrottle = pinStore.recordFailedPinAttempt()
+    fun recordFailedPinAttempt(): PinThrottle? = pinStore.recordFailedPinAttempt()
 
     fun resetPinFailedAttempts(): Boolean = pinStore.resetPinFailedAttempts()
 

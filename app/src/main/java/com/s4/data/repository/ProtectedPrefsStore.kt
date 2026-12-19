@@ -113,25 +113,44 @@ internal class ProtectedPrefsStore(
         }
     }
 
-    private fun tryUnprotect(key: String, stored: String): String? {
-        if (!stored.startsWith(ENC_PREFIX)) return null
-        val ks = keystore
-        if (ks == null) return null
-        return runCatching {
-            val parts = stored.removePrefix(ENC_PREFIX).split(":")
-            if (parts.size != ENCRYPTED_PARTS) {
-                throw IllegalStateException("malformed protected value")
-            }
-            val iv = Base64.getDecoder().decode(parts[0])
-            val ciphertext = Base64.getDecoder().decode(parts[1])
-            val mac = Base64.getDecoder().decode(parts[2])
-            val aad = key.toByteArray(Charsets.UTF_8)
-            val computed = ks.hmac(aad + iv + ciphertext)
-            if (!MessageDigest.isEqual(computed, mac)) {
-                throw IllegalStateException("integrity check failed")
-            }
-            String(ks.decrypt(ciphertext, iv, aad), Charsets.UTF_8)
-        }.getOrNull()
+    /** A protected value as read. */
+    sealed interface ProtectedRead {
+        data class Value(val value: String) : ProtectedRead
+
+        /** The stored bytes fail the check: not protected, malformed, or a wrong MAC. */
+        data object Invalid : ProtectedRead
+
+        /**
+         * The Keystore could not be used (no crypto, or it threw). This says
+         * nothing about the stored bytes; a later read can succeed.
+         */
+        data object Unavailable : ProtectedRead
+    }
+
+    /** Reads [key] (null when absent), telling an edited value from an unusable Keystore. */
+    fun readProtected(key: String): ProtectedRead? {
+        val stored = readStoredString(key) ?: return null
+        return unprotect(key, stored)
+    }
+
+    private fun tryUnprotect(key: String, stored: String): String? =
+        (unprotect(key, stored) as? ProtectedRead.Value)?.value
+
+    private fun unprotect(key: String, stored: String): ProtectedRead {
+        if (!stored.startsWith(ENC_PREFIX)) return ProtectedRead.Invalid
+        val parts = stored.removePrefix(ENC_PREFIX).split(":")
+        if (parts.size != ENCRYPTED_PARTS) return ProtectedRead.Invalid
+        val decoded = runCatching { parts.map { Base64.getDecoder().decode(it) } }.getOrNull()
+            ?: return ProtectedRead.Invalid
+        val (iv, ciphertext, mac) = decoded
+        val ks = keystore ?: return ProtectedRead.Unavailable
+        val aad = key.toByteArray(Charsets.UTF_8)
+        val computed = runCatching { ks.hmac(aad + iv + ciphertext) }.getOrNull()
+            ?: return ProtectedRead.Unavailable
+        if (!MessageDigest.isEqual(computed, mac)) return ProtectedRead.Invalid
+        // The MAC holds, so the bytes are as written: a failure here is the Keystore's.
+        return runCatching { ProtectedRead.Value(String(ks.decrypt(ciphertext, iv, aad), Charsets.UTF_8)) }
+            .getOrElse { ProtectedRead.Unavailable }
     }
 
     /**

@@ -26,7 +26,9 @@ import android.os.SystemClock
  * The anchor is stored through [ProtectedPrefsStore] (HMAC-bound to [key]), so
  * an edited anchor is detected: [consumeTampered] reports it once and the
  * reading falls back to the start of the timeline until [persistNow] writes a
- * fresh anchor. [floorProvider] lets a caller keep the clock at or above
+ * fresh anchor. An anchor that cannot be read because the Keystore is not
+ * usable is not reported as edited; it is skipped and read again next time.
+ * [floorProvider] lets a caller keep the clock at or above
  * another source; the session store uses the wall clock, so the clock follows
  * the wall clock forward but never back.
  */
@@ -103,7 +105,13 @@ internal class MonotonicClock(
     private fun persistedAnchor(): Pair<Long, Long>? {
         val blob = store.readRawPref(key) ?: return null
         if (blob == cachedBlob) return cachedAnchor
-        val parsed = store.readProtectedValueOrNull(key)?.let(::parse)
+        val parsed = when (val read = store.readProtected(key)) {
+            is ProtectedPrefsStore.ProtectedRead.Value -> parse(read.value)
+            // An unusable Keystore says nothing about the anchor: do not treat
+            // it as edited (that wipes every session); read it again next time.
+            ProtectedPrefsStore.ProtectedRead.Unavailable, null -> return null
+            ProtectedPrefsStore.ProtectedRead.Invalid -> null
+        }
         if (parsed == null) {
             tampered = true
             ProtectedPrefsStore.markTampered()

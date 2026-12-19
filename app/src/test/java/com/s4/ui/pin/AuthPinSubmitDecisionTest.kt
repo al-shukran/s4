@@ -290,6 +290,29 @@ class AuthPinSubmitDecisionTest {
     }
 
     @Test
+    fun `a PIN is not checked when its attempt cannot be stored`() {
+        setReadablePin()
+        var verified = false
+        val spy: (String, ByteArray, ByteArray, Int, String) -> Boolean = { _, _, _, _, _ -> verified = true; false }
+        prefs.failingCommits = setOf(prefs.commits + 1)
+
+        val result = submitPinAttempt(repository, spy, "000000")
+
+        assertEquals(AuthPinSubmitDecision.Unrecorded, result.decision)
+        assertFalse("a guess must not be checked unless its failure is on disk", verified)
+    }
+
+    @Test
+    fun `a PIN typed in another digit script, as setup accepts, can be entered`() {
+        val pin = "١٢٣٤٥٦" // Arabic-Indic digits 1 to 6
+        setReadablePin(pin)
+
+        assertEquals(pin, sanitizePinInput(pin))
+        assertTrue(isCompletePin(pin))
+        assertEquals(AuthPinSubmitDecision.Unlock, submitPinAttempt(repository, PinManager()::verifyPin, pin).decision)
+    }
+
+    @Test
     fun `PIN input keeps digits only and at most 6 of them`() {
         assertEquals("123456", sanitizePinInput("1234567"))
         assertEquals("123", sanitizePinInput("1a2b3"))

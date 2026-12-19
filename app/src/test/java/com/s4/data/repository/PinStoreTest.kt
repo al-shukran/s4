@@ -587,9 +587,9 @@ class PinStoreTest {
     @Test
     fun `recordFailedPinAttempt locks at the threshold in one write`() {
         repeat(PinLockoutPolicy.MAX_ATTEMPTS - 1) {
-            assertEquals(0L, pinStore.recordFailedPinAttempt().lockoutUntil)
+            assertEquals(0L, pinStore.recordFailedPinAttempt()!!.lockoutUntil)
         }
-        val locked = pinStore.recordFailedPinAttempt()
+        val locked = pinStore.recordFailedPinAttempt()!!
 
         assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, locked.attempts)
         assertEquals(PinLockoutPolicy.lockoutMs(PinLockoutPolicy.MAX_ATTEMPTS), locked.lockoutUntil)
@@ -598,7 +598,29 @@ class PinStoreTest {
         assertEquals(locked.lockoutUntil, reloaded.getPinLockoutUntil())
     }
 
+    @Test
+    fun `a lockout seen to have passed does not lock again after a reboot`() {
+        var elapsed = 1_000L
+        val running = PinStore(prefs, store, MonotonicClock(store) { elapsed })
+        repeat(PinLockoutPolicy.MAX_ATTEMPTS) { running.recordFailedPinAttempt() }
+        elapsed += PinLockoutPolicy.lockoutMs(PinLockoutPolicy.MAX_ATTEMPTS) + 1_000L
+        assertEquals(0L, running.getPinLockoutRemainingMs())
+
+        elapsed = 500L // reboot: elapsed realtime starts again
+        val rebooted = PinStore(prefs, store, MonotonicClock(store) { elapsed })
+
+        assertEquals(0L, rebooted.getPinLockoutRemainingMs())
+        assertEquals("the count stays, so the next lockout grows", PinLockoutPolicy.MAX_ATTEMPTS, rebooted.getPinFailedAttempts())
+    }
+
     // --- #8: throttle writes are synchronous and report failure ---
+
+    @Test
+    fun `a failed commit of a wrong attempt is reported`() {
+        prefs.failingCommits = setOf(prefs.commits + 1)
+
+        assertNull(pinStore.recordFailedPinAttempt())
+    }
 
     @Test
     fun `a failed commit of the lockout deadline is reported`() {

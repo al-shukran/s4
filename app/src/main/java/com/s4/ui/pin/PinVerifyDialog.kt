@@ -76,6 +76,8 @@ fun PinVerifyDialog(
             delay(1000)
             now = repository.getMonotonicNow()
         }
+        // Reading the deadline once it has passed clears it from storage.
+        lockoutUntil = repository.getPinLockoutUntil()
     }
 
     val remainingSeconds = (remainingLockedMs / 1000L).coerceAtLeast(1L)
@@ -140,6 +142,7 @@ fun PinVerifyDialog(
                             is AuthPinSubmitDecision.PinUnreadable -> errorMessage = "PIN data is unreadable. Action blocked."
                             is AuthPinSubmitDecision.Incomplete -> errorMessage = "PIN must be exactly 6 digits."
                             is AuthPinSubmitDecision.Locked -> Unit
+                            is AuthPinSubmitDecision.Unrecorded -> errorMessage = "The PIN could not be checked. Please try again."
                             is AuthPinSubmitDecision.IncorrectPin -> {
                                 errorMessage = "Incorrect PIN. Attempt ${result.attempts.coerceAtMost(PinLockoutPolicy.MAX_ATTEMPTS)} of ${PinLockoutPolicy.MAX_ATTEMPTS}."
                             }

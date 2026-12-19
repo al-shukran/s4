@@ -39,7 +39,9 @@ import com.s4.model.StampingSession
  *
  * Expiry is measured on [nowProvider], by default a [MonotonicClock] floored
  * at the wall clock: it follows the wall clock forward but never back, so
- * setting the device clock back cannot extend a session. An edited clock
+ * setting the device clock back cannot extend a session while the device runs.
+ * Time the device spends off is counted only as far as the wall clock shows
+ * it, so with the wall clock set back, a reboot loses that time. An edited clock
  * anchor fails closed: every session reads as expired, then the clock is
  * re-anchored.
  */

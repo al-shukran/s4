@@ -129,17 +129,17 @@ internal class PinStore(
     /**
      * Records one wrong PIN: increments the counter and, at the policy's
      * threshold, sets the lockout deadline, both in one durable write.
-     * Returns the new count and the deadline in force.
+     * Returns the new count and the deadline in force, or null when the write
+     * failed (the attempt is then not on disk and must not be checked).
      */
-    fun recordFailedPinAttempt(): PinThrottle {
+    fun recordFailedPinAttempt(): PinThrottle? {
         synchronized(lockoutLock) {
             val current = readThrottle()
             val count = current.attempts + 1
             val lockoutMs = PinLockoutPolicy.lockoutMs(count)
             val deadline = if (lockoutMs > 0L) clock.now() + lockoutMs else current.lockoutUntil
             val next = PinThrottle(count, deadline)
-            writeThrottle(next)
-            return next
+            return if (writeThrottle(next)) next else null
         }
     }
 
@@ -176,7 +176,17 @@ internal class PinStore(
         } else {
             PinThrottle(0, 0L)
         }
-        if (stored != null && !clockTampered) return stored
+        if (stored != null && !clockTampered) {
+            // The clock's progress past a deadline is not stored, so after a
+            // reboot an old deadline would lock again: clear it once it is seen
+            // to have passed. The count stays, so the next lockout still grows.
+            if (stored.lockoutUntil > 0L && stored.lockoutUntil <= clock.now()) {
+                val cleared = stored.copy(lockoutUntil = 0L)
+                writeThrottle(cleared)
+                return cleared
+            }
+            return stored
+        }
         ProtectedPrefsStore.markTampered()
         val failClosed = PinThrottle(
             attempts = PinLockoutPolicy.MAX_ATTEMPTS,

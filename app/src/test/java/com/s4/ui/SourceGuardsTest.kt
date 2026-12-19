@@ -50,6 +50,20 @@ class SourceGuardsTest {
     }
 
     /**
+     * Every PIN field keeps input through sanitizePinInput, so setup, change
+     * and unlock accept the same characters (a PIN that one field accepts and
+     * another strips can never be entered again).
+     */
+    @Test
+    fun pinFieldsShareOneInputFilter() {
+        val offenders = File(mainSources, "com/s4/ui/pin").walkTopDown()
+            .filter { it.extension == "kt" && it.name != "PinGate.kt" }
+            .flatMap { file -> file.readLines().mapIndexedNotNull { i, l -> if (l.contains(".filter {")) "${file.name}:${i + 1}" else null } }
+            .toList()
+        assertTrue("PIN fields must use sanitizePinInput:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
+    /**
      * #11: the nav controller must be created above the PIN gate, so a re-lock
      * keeps the back stack and unlocking returns to the split results.
      */
