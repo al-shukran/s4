@@ -261,6 +261,7 @@ fun SplitScreen(
                     onDismissRequest = { showResumeDialog = false },
                     title = { Text(stringResource(R.string.resume_dialog_title)) },
                     text = {
+                        ShieldDialogWindow()
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = resumeCode,
@@ -278,7 +279,7 @@ fun SplitScreen(
                                 },
                                 isError = resumeError != null,
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
                                 shape = MaterialTheme.shapes.small,
                                 colors = s4TextFieldColors(),
                                 modifier = Modifier
@@ -360,6 +361,7 @@ private fun SecretInputSection(
                 },
                 isError    = showError,
                 singleLine = true,
+                keyboardOptions = SecretKeyboardOptions,
                 shape      = MaterialTheme.shapes.small,
                 colors     = s4TextFieldColors(),
                 modifier   = Modifier
@@ -436,6 +438,7 @@ private fun PassphraseDetailSection(
             label           = { Text(stringResource(R.string.passphrase_location_label)) },
             placeholder     = { Text(stringResource(R.string.passphrase_location_placeholder)) },
             singleLine      = true,
+            keyboardOptions = SecretKeyboardOptions,
             shape           = MaterialTheme.shapes.small,
             colors          = s4TextFieldColors(),
             modifier        = Modifier.fillMaxWidth(),
@@ -521,6 +524,7 @@ private fun MnemonicInput(
             },
             isError  = showError,
             minLines = 3,
+            keyboardOptions = SecretKeyboardOptions,
             shape    = MaterialTheme.shapes.small,
             colors   = s4TextFieldColors(),
             modifier = Modifier

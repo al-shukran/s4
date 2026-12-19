@@ -75,4 +75,102 @@ class SourceGuardsTest {
         assertTrue("both must exist", controller >= 0 && gate >= 0)
         assertTrue("rememberNavController() must come before the lock gate", controller < gate)
     }
+
+    /** The argument list of every call to [function] in [text]. */
+    private fun calls(text: String, function: String): List<String> {
+        val result = mutableListOf<String>()
+        var start = text.indexOf("$function(")
+        while (start >= 0) {
+            var depth = 0
+            var end = start + function.length
+            do {
+                when (text[end]) {
+                    '(' -> depth++
+                    ')' -> depth--
+                }
+                end++
+            } while (depth > 0)
+            result += text.substring(start, end)
+            start = text.indexOf("$function(", end)
+        }
+        return result
+    }
+
+    /**
+     * #14: every text field outside the PIN screens and the resume-code field
+     * takes seed material, so it must use SecretKeyboardOptions. A new field
+     * that forgets it fails here.
+     */
+    @Test
+    fun secretTextFieldsUseSecretKeyboardOptions() {
+        val pinDir = File(mainSources, "com/s4/ui/pin")
+        val offenders = mainSources.walkTopDown()
+            .filter { it.extension == "kt" && !it.path.startsWith(pinDir.path) }
+            .flatMap { file ->
+                val text = file.readText()
+                listOf("OutlinedTextField", "BasicTextField", " TextField").flatMap { calls(text, it) }
+                    .filter { !it.contains("resumeCodeInput") && !it.contains("keyboardOptions = SecretKeyboardOptions") }
+                    .map { "${file.name}: ${it.lineSequence().first()}" }
+            }
+            .toList()
+        assertTrue("Secret fields must set keyboardOptions = SecretKeyboardOptions:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
+    /** #29: only SecretClipboard writes to the clipboard, so every copy is marked sensitive and cleared. */
+    @Test
+    fun onlySecretClipboardWritesTheClipboard() {
+        val offenders = mainSources.walkTopDown()
+            .filter { it.extension == "kt" && it.name != "SecretClipboard.kt" }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { i, line ->
+                    val writes = listOf("setClipEntry", "setPrimaryClip", "ClipData.new", "LocalClipboard").any { it in line }
+                    if (writes) "${file.name}:${i + 1}: ${line.trim()}" else null
+                }
+            }
+            .toList()
+        assertTrue("Copy through SecretClipboard.copy:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
+    /** #28: every Keystore key S4 generates needs an unlocked phone. */
+    @Test
+    fun everyGeneratedKeyIsBoundToAnUnlockedPhone() {
+        val keystore = File(mainSources, "com/s4/data/crypto/KeystoreManager.kt").readText()
+        val specs = keystore.split("KeyGenParameterSpec.Builder(").drop(1).map { it.substringBefore(".build()") }
+        assertTrue("found ${specs.size} key specs", specs.size >= 2)
+        assertTrue("every key spec must call bindToUnlockedDevice()", specs.all { it.contains(".bindToUnlockedDevice()") })
+        assertTrue(keystore.contains("setUnlockedDeviceRequired(true)"))
+    }
+
+    /** #28, GHSA-3q5x-qqr4-5g5h: the app wiring that the JVM tests cannot run. */
+    @Test
+    fun appWiringResetsSessionKeysAndSweepsAtUnlock() {
+        val main = File(mainSources, "com/s4/MainActivity.kt").readText()
+        assertTrue("a PIN reset deletes the session keys", main.contains("eraseSessions = sessionRepository::resetForNewPin"))
+        assertTrue("old keys are migrated at start", main.contains("KeyMigration.migrateLegacyKeys("))
+        assertTrue("expired sessions are erased at unlock", main.contains("sessionRepository.sweepExpired()"))
+        for (receiver in listOf("SessionExpiryReceiver.kt", "SessionBootReceiver.kt")) {
+            val text = File(mainSources, "com/s4/data/session/$receiver").readText()
+            assertTrue("$receiver must go through SessionScrub", text.contains("SessionScrub.run(context)"))
+        }
+    }
+
+    /** The clipboard deadline must count the time the phone sleeps. */
+    @Test
+    fun clipboardDeadlineCountsSleep() {
+        val text = File(mainSources, "com/s4/ui/SecretClipboard.kt").readText()
+        assertTrue(text.contains("SystemClock.elapsedRealtime() + CLEAR_AFTER_MS"))
+    }
+
+    /** #14: a dialog is its own window, so each one with a text field shields itself. */
+    @Test
+    fun dialogsWithTextFieldsShieldTheirWindow() {
+        val offenders = mainSources.walkTopDown().filter { it.extension == "kt" }
+            .flatMap { file ->
+                calls(file.readText(), "AlertDialog")
+                    .filter { "TextField(" in it && "ShieldDialogWindow()" !in it }
+                    .map { file.name }
+            }
+            .toList()
+        assertTrue("Call ShieldDialogWindow() in the dialogs of: $offenders", offenders.isEmpty())
+    }
 }

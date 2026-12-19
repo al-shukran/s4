@@ -19,7 +19,6 @@ package com.s4.data.session
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.s4.data.repository.SessionRepository
 
 /**
  * Re-arms the per-session expiry alarms after a reboot (alarms do not survive
@@ -30,10 +29,9 @@ import com.s4.data.repository.SessionRepository
 class SessionBootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        SessionRepository(context).apply {
-            sweepExpired()
-            rescheduleAll()
-        }
+        // TIME_SET: reading the expiry clock right away catches a clock set
+        // back, which erases every session (#35), before a reboot hides it.
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_TIME_CHANGED) return
+        SessionScrub.run(context)
     }
 }

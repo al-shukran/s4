@@ -19,6 +19,7 @@ package com.s4
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,6 +45,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.s4.data.repository.KeyMigration
 import com.s4.data.repository.PinRepository
 import com.s4.data.repository.SessionRepository
 import com.s4.navigation.Routes
@@ -57,6 +59,8 @@ import com.s4.ui.components.S4BottomNavigationBar
 import com.s4.ui.pin.AuthPinScreen
 import com.s4.ui.pin.PinManagementScreen
 import com.s4.ui.theme.S4Theme
+import com.s4.ui.NoPersonalizedLearning
+import com.s4.ui.shieldSecretContent
 import com.s4.ui.toSplitSession
 
 class MainActivity : ComponentActivity() {
@@ -69,10 +73,14 @@ class MainActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE,
         )
+        shieldSecretContent(window.decorView)
+        KeyMigration.migrateLegacyKeys(applicationContext)
         enableEdgeToEdge()
         setContent {
             S4Theme {
-                S4App()
+                NoPersonalizedLearning {
+                    S4App()
+                }
             }
         }
     }
@@ -113,8 +121,15 @@ fun S4App() {
     if (!isUnlocked) {
         AuthPinScreen(
             repository = pinRepository,
-            onAuthenticated = { isUnlocked = true },
-            eraseSessions = sessionRepository::wipeAll,
+            onAuthenticated = {
+                isUnlocked = true
+                // The session keys work only while the phone is unlocked (#28),
+                // so an expiry alarm that fired while it was locked did nothing:
+                // erase what expired since, and re-arm the alarms.
+                sessionRepository.sweepExpired()
+                sessionRepository.rescheduleAll()
+            },
+            eraseSessions = sessionRepository::resetForNewPin,
         )
         return
     }
@@ -159,6 +174,12 @@ fun S4App() {
                 )
             }
             composable(Routes.SPLIT_RESULT) {
+                // Back leaves the results the way Done does: the split is
+                // dropped, not kept in memory behind the Split screen (#27).
+                BackHandler {
+                    splitViewModel.dismissResult()
+                    navController.popBackStack()
+                }
                 SplitResultScreen(
                     viewModel = splitViewModel,
                     pinRepository = pinRepository,

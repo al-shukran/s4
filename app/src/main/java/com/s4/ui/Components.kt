@@ -228,6 +228,7 @@ fun PassphraseField(
         placeholder     = { Text(stringResource(R.string.passphrase_placeholder)) },
         supportingText  = { Text(stringResource(R.string.passphrase_supporting)) },
         singleLine      = true,
+        keyboardOptions = SecretKeyboardOptions,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon    = {
             TextButton(onClick = onToggleVisible, enabled = enabled) {

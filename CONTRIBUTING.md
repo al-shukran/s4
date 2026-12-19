@@ -48,10 +48,18 @@ S4 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Both valu
 Every release:
 
 1. Bump `S4_VERSION_CODE` (always) and `S4_VERSION_NAME` (when something user-visible changed) in `gradle.properties`.
-2. Build with `make verify-release`, record the printed SHA-256, and smoke-test the signed APK on the target phone.
+2. Commit the bump, then build with `make verify-release` (it refuses uncommitted changes and checks permissions, the signing key and the embedded commit). Record the provenance record it prints (APK SHA-256, signer, commit) and smoke-test the signed APK on the target phone.
 3. Update the S4 entry in `airgap/apps.json` — the version name, the release-asset URL, and the SHA-256 checksum — so provisioning installs the exact artifact.
 4. Tag the release commit `v<versionName>` and push the tag.
-5. Write the `CHANGELOG.md` entry for the version (Keep a Changelog format, `Unreleased` section at the top) just before the release, and create a GitHub Release for the tag with the APK, its SHA-256, and that entry.
+5. Write the `CHANGELOG.md` entry for the version (Keep a Changelog format, `Unreleased` section at the top) just before the release, and create a GitHub Release for the tag with the APK, its provenance record, and that entry.
+
+## Build inputs
+
+CI actions are pinned to commit SHAs, the Gradle distribution to its SHA-256, and every dependency artifact to its SHA-256 in `gradle/verification-metadata.xml` (Gradle refuses an artifact whose checksum differs or is missing). After a dependency change, refresh the locks and the checksums, on macOS and on Linux (some artifacts, such as aapt2, differ per OS), and review the diff:
+
+```sh
+./gradlew --write-locks --write-verification-metadata sha256 :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:assembleDebugAndroidTest
+```
 
 ## Code style
 

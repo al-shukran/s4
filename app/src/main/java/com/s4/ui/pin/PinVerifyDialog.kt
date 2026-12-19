@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.s4.data.crypto.PinManager
 import com.s4.data.repository.PinLockoutPolicy
 import com.s4.data.repository.PinRepository
+import com.s4.ui.ShieldDialogWindow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -86,6 +87,7 @@ fun PinVerifyDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
+            ShieldDialogWindow()
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(
                     text = description,

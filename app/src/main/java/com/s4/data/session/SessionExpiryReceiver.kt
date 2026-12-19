@@ -19,7 +19,6 @@ package com.s4.data.session
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.s4.data.repository.SessionRepository
 
 /**
  * Woken by the per-session expiry alarm to physically scrub any expired
@@ -32,6 +31,6 @@ import com.s4.data.repository.SessionRepository
 class SessionExpiryReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        SessionRepository(context).sweepExpired()
+        SessionScrub.run(context)
     }
 }

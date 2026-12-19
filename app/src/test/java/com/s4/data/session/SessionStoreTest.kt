@@ -398,8 +398,124 @@ class SessionStoreTest {
         assertEquals(setOf(first, second), restarted.storedCodes().toSet())
     }
 
+    // --- #35: a wall clock set back erases the sessions ---
+
+    @Test
+    fun `a wall clock set behind the saved time erases the session`() {
+        var wall = 1_000_000_000L
+        var elapsed = 0L
+        val clocked = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { wall }, { elapsed }))
+        val code = clocked.save(session.copy(createdAt = clocked.now()))!!
+
+        wall -= DAY // set back to a date before the save
+        elapsed += 1_000L
+
+        assertNull(clocked.load(code))
+        assertTrue(clocked.storedCodes().isEmpty())
+    }
+
+    @Test
+    fun `a reboot with the wall clock behind the last saved time erases every session`() {
+        var wall = 1_000_000_000L
+        var elapsed = 50_000L
+        val before = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { wall }, { elapsed }))
+        val first = before.save(session.copy(createdAt = before.now()))!!
+        wall += 3 * DAY
+        elapsed += 3 * DAY
+        val second = before.save(session.copy(createdAt = before.now()))!!
+
+        wall -= 2 * DAY // set back while running, then the phone restarts
+        elapsed = 1_000L
+        val rebooted = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { wall }, { elapsed }))
+
+        assertNull(rebooted.load(first))
+        assertNull(rebooted.load(second))
+        assertTrue(rebooted.storedCodes().isEmpty())
+    }
+
+    @Test
+    fun `a wall clock a little behind keeps the session`() {
+        var wall = 1_000_000_000L
+        var elapsed = 0L
+        val clocked = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { wall }, { elapsed }))
+        val code = clocked.save(session.copy(createdAt = clocked.now()))!!
+
+        wall -= 60_000L // a small time correction
+        elapsed += 1_000L
+
+        assertNotNull(clocked.load(code))
+    }
+
+    @Test
+    fun `after a clock set back, new sessions live`() {
+        var wall = 1_000_000_000L
+        var elapsed = 0L
+        val clocked = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { wall }, { elapsed }))
+        clocked.save(session.copy(createdAt = clocked.now()))!!
+        wall -= DAY
+        elapsed += 1_000L
+
+        val fresh = clocked.save(session.copy(createdAt = clocked.now()))!!
+        elapsed += 60_000L
+        wall += 60_000L
+
+        assertNotNull(clocked.load(fresh))
+        assertEquals(listOf(fresh), clocked.storedCodes())
+    }
+
+    @Test
+    fun `a session stamped later than the clock reads is erased`() {
+        val code = sessionStore.save(session.copy(createdAt = now + SessionStore.CLOCK_ROLLBACK_TOLERANCE_MS + 1))!!
+
+        assertNull(sessionStore.load(code))
+        assertTrue(sessionStore.storedCodes().isEmpty())
+    }
+
+    // --- GHSA-3q5x-qqr4-5g5h: a PIN reset deletes the session keys ---
+
+    @Test
+    fun `a session copied off before a PIN reset cannot be read when put back`() {
+        val crypto = RotatingCrypto()
+        val keyed = ProtectedPrefsStore(prefs, crypto)
+        val sessions = SessionStore(prefs, keyed, expireAfterMillis = 10_000L, nowProvider = { now })
+        val code = sessions.save(session)!!
+        val copied = prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }
+
+        assertTrue(sessions.resetKeys())
+        assertEquals(1, crypto.deletions)
+        assertTrue(prefs.all.isEmpty())
+
+        val editor = prefs.edit()
+        copied.forEach { (k, v) -> editor.putString(k, v) }
+        editor.commit()
+        assertNull("a put-back blob must not open under the new keys", sessions.load(code))
+    }
+
+    @Test
+    fun `a PIN reset fails when the session keys cannot be deleted`() {
+        val code = sessionStore.save(session)!!
+
+        assertFalse(sessionStore.resetKeys()) // JvmPrefsCrypto cannot delete its keys
+        assertNull(sessionStore.load(code))
+    }
+
     private companion object {
         const val DAY = 24L * 60 * 60 * 1000
+    }
+
+    /** A [PrefsCrypto] whose [deleteKeys] replaces its keys, as the Keystore regenerates deleted ones. */
+    private class RotatingCrypto : PrefsCrypto {
+        var deletions = 0
+        private var delegate = JvmPrefsCrypto("generation-0")
+        override fun encrypt(data: ByteArray, aad: ByteArray): Pair<ByteArray, ByteArray> = delegate.encrypt(data, aad)
+        override fun decrypt(ciphertext: ByteArray, iv: ByteArray, aad: ByteArray): ByteArray =
+            delegate.decrypt(ciphertext, iv, aad)
+        override fun hmac(data: ByteArray): ByteArray = delegate.hmac(data)
+        override fun deleteKeys(): Boolean {
+            deletions++
+            delegate = JvmPrefsCrypto("generation-$deletions")
+            return true
+        }
     }
 
     /** A [PrefsCrypto] whose HMAC throws for values stored under [key], as a failing Keystore does. */

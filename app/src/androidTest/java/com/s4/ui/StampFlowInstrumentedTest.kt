@@ -16,12 +16,22 @@
 
 package com.s4.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,6 +41,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.s4.MainActivity
@@ -39,6 +50,7 @@ import com.s4.data.repository.PinRepository
 import com.s4.data.repository.SessionRepository
 import com.s4.data.session.SessionCodeGenerator
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -288,8 +300,128 @@ class StampFlowInstrumentedTest {
         composeRule.onNodeWithText("any 3 of 6 shares", substring = true).assertExists()
 
         composeRule.onNodeWithText("Open").performClick()
+        // #15: a saved session holds every share, so Open asks for the PIN first.
+        waitForText("Confirm your PIN")
+        composeRule.onNodeWithText("Share 1").assertDoesNotExist()
+        // #14: the dialog is its own window; autofill must not see it either.
+        val dialogField = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode().root as ViewRootForTest
+        composeRule.runOnUiThread { assertFalse(dialogField.view.isImportantForAutofill) }
+        enterPinInDialog()
         waitForText("Seed shares", substring = true)
         composeRule.onNodeWithText("Share 1").assertExists()
+    }
+
+    @Test
+    fun settings_open_cancelledPinCheck_showsNoShares() {
+        splitAndSave()
+        composeRule.onNodeWithText("Done").performScrollTo().performClick()
+        waitForText("Split a wallet", substring = true)
+
+        composeRule.onNodeWithTag("settingsButton").performScrollTo().performClick()
+        waitForText("SAVED STAMPING SESSIONS")
+        composeRule.onNodeWithText("Open").performClick()
+        waitForText("Confirm your PIN")
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Share 1").assertDoesNotExist()
+        composeRule.onNodeWithText("SAVED STAMPING SESSIONS").assertExists()
+    }
+
+    // --- secret handling ---
+
+    /** The Compose host view of the activity. */
+    private fun composeView(): View {
+        fun find(view: View): View? = if (view is ViewRootForTest) view else
+            (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it)) } }
+        return checkNotNull(find(composeRule.activity.window.decorView)) { "no Compose view" }
+    }
+
+    /** Focuses each text field on screen and checks what the keyboard is told about it (#14). */
+    private fun assertEveryFieldIsSecret(minimum: Int) {
+        val fields = composeRule.onAllNodes(hasSetTextAction())
+        val count = fields.fetchSemanticsNodes().size
+        assertTrue("expected at least $minimum text fields, found $count", count >= minimum)
+        for (i in 0 until count) {
+            fields[i].performScrollTo().performClick()
+            composeRule.waitForIdle()
+            val info = EditorInfo()
+            var connection: InputConnection? = null
+            composeRule.runOnUiThread { connection = composeView().onCreateInputConnection(info) }
+            assertNotNull("field $i opened no input connection", connection)
+            assertEquals(
+                "field $i must use a password input type",
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                info.inputType and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION),
+            )
+            assertEquals("field $i must not autocorrect", 0, info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+            assertTrue(
+                "field $i must ask the keyboard not to learn",
+                info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0,
+            )
+        }
+    }
+
+    @Test
+    fun secretFields_askTheKeyboardNotToLearnOrSuggest() {
+        composeRule.onNodeWithTag("passphraseField").performScrollTo().performTextReplacement("p")
+        composeRule.waitForIdle()
+        assertEveryFieldIsSecret(minimum = 3) // seed words, passphrase, passphrase location
+
+        composeRule.onNodeWithTag("toggleInputMode").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("entropyInput").assertExists()
+        assertEveryFieldIsSecret(minimum = 3) // entropy, passphrase, passphrase location
+
+        composeRule.onNodeWithTag("tabRestore").performClick()
+        waitForText("Restore", substring = true)
+        composeRule.onNodeWithTag("sharesInput").assertExists()
+        assertEveryFieldIsSecret(minimum = 2) // shares, passphrase
+    }
+
+    @Test
+    fun window_excludesAutofill_andHidesContentFromNonToolAccessibilityServices() {
+        composeRule.runOnUiThread {
+            val view = composeView()
+            assertFalse("autofill must not see the app's fields (#14)", view.isImportantForAutofill)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                assertTrue("only accessibility tools may read the screen (#26)", view.isAccessibilityDataSensitive)
+            }
+        }
+    }
+
+    @Test
+    fun backFromSplitResults_dropsTheSplit() {
+        composeRule.onNodeWithTag("seedInput").performTextReplacement(mnemonic24)
+        composeRule.onNodeWithTag("confirmButton").performScrollTo().assertIsEnabled().performClick()
+        waitForText("Seed shares", substring = true)
+
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForText("Split a wallet", substring = true)
+
+        var session: SplitSession? = null
+        composeRule.runOnUiThread {
+            session = ViewModelProvider(composeRule.activity)[SplitViewModel::class.java].session.value
+        }
+        assertNull("#27: Back must drop the split like Done", session)
+    }
+
+    @Test
+    fun copiedSecrets_areMarkedSensitive_andCleared() {
+        val clipboard = composeRule.activity.getSystemService(ClipboardManager::class.java)
+        composeRule.runOnUiThread { SecretClipboard.copy(composeRule.activity, "S4 seed shares", "secret words") }
+        composeRule.runOnUiThread {
+            val description = checkNotNull(clipboard.primaryClipDescription)
+            assertTrue(description.extras?.getBoolean(SecretClipboard.EXTRA_IS_SENSITIVE) == true)
+
+            SecretClipboard.clear(clipboard, "S4 seed shares")
+            assertFalse("the copied secret must be cleared", clipboard.hasPrimaryClip())
+
+            clipboard.setPrimaryClip(ClipData.newPlainText("other", "not ours"))
+            SecretClipboard.clear(clipboard, "S4 seed shares")
+            assertEquals("a later, unrelated copy stays", "other", clipboard.primaryClipDescription?.label)
+            clipboard.clearPrimaryClip()
+        }
     }
 
     @Test

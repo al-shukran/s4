@@ -268,6 +268,7 @@ private fun ShareInput(value: String, onValueChange: (String) -> Unit) {
                 Text(pluralStringResource(R.plurals.shares_typed, typedCount, typedCount))
             },
             minLines       = 6,
+            keyboardOptions = SecretKeyboardOptions,
             shape          = MaterialTheme.shapes.small,
             colors         = s4TextFieldColors(),
             modifier       = Modifier
