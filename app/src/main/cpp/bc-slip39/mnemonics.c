@@ -20,6 +20,10 @@
 #include <stdio.h>
 #include <string.h>
 
+// A share set has at most 16 groups of 16 members, so no valid set holds more
+// shares. Larger counts are refused before any share array is sized from them.
+#define MAX_SHARD_COUNT 256
+
 //////////////////////////////////////////////////
 // encode mnemonic
 int encode_mnemonic(
@@ -91,44 +95,6 @@ int decode_mnemonic(
     return shard->value_length;
 }
 
-
-void print_hex(
-    const uint8_t *buffer,
-    uint32_t length
-) {
-    printf("0x");
-    for(uint32_t i=0;i<length;++i) {
-        if(i > 0 && i%32== 0) {
-            printf("\n  ");
-        }
-        printf("%02x", buffer[i]);
-    }
-    printf("\n");
-}
-
-
-void print_mnemonic(
-    const uint16_t *mnemonic,
-    unsigned int mnemonic_length
-) {
-    slip39_shard shard;
-    shard.value_length = 32;
-
-    unsigned int secret_length = decode_mnemonic(mnemonic, mnemonic_length, &shard);
-    shard.value_length = secret_length;
-
-    for(unsigned int i=0;i< mnemonic_length; ++i) {
-        printf("%s ", slip39_string_for_word(mnemonic[i]));
-    }
-
-    printf("\n");
-    printf("identifier: %d  exponent: %d\n", shard.identifier, shard.iteration_exponent);
-    printf("group index: %d  threshold: %d  count: %d\n",
-        shard.group_index, shard.group_threshold, shard.group_count);
-    printf("member index: %d  threshold: %d\n",
-        shard.member_index, shard.member_threshold);
-    print_hex(shard.value, shard.value_length);
-}
 
 int count_shards(uint8_t group_threshold, const group_descriptor *groups, uint8_t groups_length);
 
@@ -354,6 +320,9 @@ int combine_shards(
     if(shards_count == 0) {
         return ERROR_EMPTY_MNEMONIC_SET;
     }
+    if(shards_count > MAX_SHARD_COUNT) {
+        return ERROR_INVALID_SHARD_SET;
+    }
 
     slip39_shard working_shards[shards_count];
     memcpy(working_shards, shards, sizeof(working_shards));
@@ -469,6 +438,12 @@ int combine_shards_internal(
             break;
         }
 
+        // group_shares holds group_threshold group secrets plus the master
+        // secret, so only the first group_threshold groups are recovered.
+        if(i >= group_threshold) {
+            continue;
+        }
+
         int recovery = recover_secret(
             groups[i].member_threshold, groups[i].member_index,
             groups[i].value, secret_length, group_share);
@@ -525,6 +500,9 @@ int slip39_combine(
 
     if(mnemonics_shards == 0) {
         return ERROR_EMPTY_MNEMONIC_SET;
+    }
+    if(mnemonics_shards > MAX_SHARD_COUNT) {
+        return ERROR_INVALID_SHARD_SET;
     }
 
     slip39_shard shards[mnemonics_shards];

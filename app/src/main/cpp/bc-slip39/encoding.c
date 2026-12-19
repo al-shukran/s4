@@ -88,18 +88,13 @@ uint32_t slip39_words_for_strings(
         for(i=0; *p>='a' && *p<='z'; i++, p++) {
             if(i<15) {
                 buf[i] = *p;
-            } else {
-                buf[15] = 0;
             }
         }
-        if(i<15) {
-            buf[i] = 0;
-        }
+        buf[i<15 ? i : 15] = 0;
 
         if(j<words_length) {
             int16_t w = slip39_word_for_string(buf);
             if(w<0) {
-                printf("%s is not valid.\n", buf);
                 return -1;
             } else {
                 words[j] = w;
@@ -146,7 +141,6 @@ int32_t slip39_words_for_data(
     uint16_t i = 0;
 
     if(max < slip39_word_count_for_bytes(size)) {
-        printf("Not enough space to encode into 10-bit words \n");
         return -1;
     }
 
