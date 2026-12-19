@@ -13,6 +13,7 @@
 
 typedef struct slip39_shard_struct {
     uint16_t identifier;
+    uint8_t extendable;
     uint8_t iteration_exponent;
     uint8_t group_index;
     uint8_t group_threshold;
