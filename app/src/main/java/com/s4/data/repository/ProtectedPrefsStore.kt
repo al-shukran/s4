@@ -17,7 +17,6 @@
 package com.s4.data.repository
 
 import android.content.SharedPreferences
-import androidx.core.content.edit
 import com.s4.data.crypto.KeystoreManager
 import com.s4.data.crypto.PrefsCrypto
 import java.security.MessageDigest
@@ -135,14 +134,21 @@ internal class ProtectedPrefsStore(
         }.getOrNull()
     }
 
+    /**
+     * Writes [value] protected under [key] and returns true only once the
+     * write is on disk (synchronous commit). A failed write latches the
+     * tamper flag so callers can fail closed.
+     */
     fun protectedPutString(key: String, value: String): Boolean {
-        return try {
-            prefs.edit { putString(key, protectString(key, value)) }
-            true
+        val blob = try {
+            protectString(key, value)
         } catch (e: IllegalStateException) {
             markTampered()
-            false
+            return false
         }
+        val committed = prefs.edit().putString(key, blob).commit()
+        if (!committed) markTampered()
+        return committed
     }
 
     fun protectedPutAll(entries: List<Pair<String, String>>): Boolean {
@@ -173,8 +179,13 @@ internal class ProtectedPrefsStore(
     fun protectedGetBoolean(key: String, default: Boolean): Boolean =
         protectedGetString(key, default.toString()).toBooleanStrictOrNull() ?: default
 
-    fun removeProtected(key: String) {
-        prefs.edit { remove(key) }
+    /** Removes [keys] in one synchronous commit; returns false when the write failed. */
+    fun removeProtected(vararg keys: String): Boolean {
+        val editor = prefs.edit()
+        keys.forEach { editor.remove(it) }
+        val committed = editor.commit()
+        if (!committed) markTampered()
+        return committed
     }
 
     private fun readStoredString(key: String): String? {

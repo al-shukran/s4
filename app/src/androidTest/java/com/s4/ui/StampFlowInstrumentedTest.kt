@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.s4.MainActivity
@@ -147,6 +148,35 @@ class StampFlowInstrumentedTest {
             .filter { it.isNotBlank() }
             .distinct()
         throw AssertionError("Timed out waiting for '$text' (substring=$substring). On screen: $dump")
+    }
+
+    // --- #11: a re-lock on the results page returns to the same page ---
+
+    @Test
+    fun relockOnSplitResults_unlockReturnsToTheResults() {
+        composeRule.onNodeWithTag("seedInput").performTextReplacement(mnemonic24)
+        composeRule.onNodeWithTag("confirmButton").performScrollTo().assertIsEnabled().performClick()
+        waitForText("Seed shares", substring = true)
+
+        // Screen off / app switch: ON_STOP re-locks the app.
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        waitForText("Unlock S4 with your PIN", substring = true)
+        assertTrue(
+            "the shares must be hidden while locked",
+            composeRule.onAllNodesWithText("Seed shares", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onAllNodesWithText("Enter PIN")[1].performTextReplacement(pin)
+        composeRule.onNodeWithText("Unlock").performClick()
+        composeRule.waitForIdle()
+        Thread.sleep(800)
+
+        waitForText("Seed shares", substring = true)
+        composeRule.onNodeWithText("Share 1").assertExists()
+        assertTrue(
+            "unlock must return to the results, not the Split screen",
+            composeRule.onAllNodesWithText("Split a wallet", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     // --- save + resume ---

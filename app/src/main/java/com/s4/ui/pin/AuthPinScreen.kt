@@ -61,6 +61,8 @@ import kotlinx.coroutines.withContext
 fun AuthPinScreen(
     repository: PinRepository,
     onAuthenticated: () -> Unit,
+    /** Erases saved stamping sessions; run before a PIN is set without the old one. */
+    eraseSessions: () -> Boolean,
 ) {
     val isSetupMode = !repository.isPinSet()
     var reProvisionMode by remember { mutableStateOf(false) }
@@ -74,8 +76,15 @@ fun AuthPinScreen(
     var isSubmitting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    val mode = when {
+        inSetupMode -> AuthPinMode.Setup
+        pinUnreadable -> AuthPinMode.Unreadable
+        else -> AuthPinMode.Unlock
+    }
     val remainingLockedMs = (lockoutUntil - now).coerceAtLeast(0L)
-    val isLocked = remainingLockedMs > 0 && !inSetupMode && !pinUnreadable
+    // The lockout holds in every mode: an unreadable PIN or re-provisioning
+    // must not skip it.
+    val isLocked = remainingLockedMs > 0
 
     LaunchedEffect(isLocked) {
         while (lockoutUntil > repository.getMonotonicNow()) {
@@ -142,7 +151,7 @@ fun AuthPinScreen(
                 OutlinedTextField(
                     value = pinText,
                     onValueChange = { input ->
-                        pinText = input.filter { it.isDigit() }.take(6)
+                        pinText = sanitizePinInput(input)
                         errorMessage = ""
                     },
                     label = { Text(if (inSetupMode) "New PIN (6 digits)" else "Enter PIN") },
@@ -158,7 +167,7 @@ fun AuthPinScreen(
                     OutlinedTextField(
                         value = confirmPinText,
                         onValueChange = { input ->
-                            confirmPinText = input.filter { it.isDigit() }.take(6)
+                            confirmPinText = sanitizePinInput(input)
                             errorMessage = ""
                         },
                         label = { Text("Confirm PIN") },
@@ -170,21 +179,15 @@ fun AuthPinScreen(
                     )
                 }
 
-                if (errorMessage.isNotEmpty()) {
-                    ErrorBanner(errorMessage)
-                }
+                ErrorBanner(errorMessage)
 
-                if (pinUnreadable) {
-                    ErrorBanner(
-                        "PIN data is unreadable. App entry is blocked — this can happen if the protected storage was corrupted. Re-provision the PIN to continue.",
-                    )
-                }
-
-                if (reProvisionMode) {
-                    ErrorBanner(
-                        "Your previous PIN could not be read, so a new one is being set.",
-                    )
-                }
+                ErrorBanner(
+                    when {
+                        pinUnreadable -> "PIN data is unreadable. App entry is blocked — this can happen if the protected storage was corrupted. Re-provision the PIN to continue."
+                        reProvisionMode -> "Your previous PIN could not be read, so a new one is being set. Saved stamping sessions are erased when it is saved."
+                        else -> ""
+                    },
+                )
 
                 if (isLocked) {
                     Text(
@@ -214,12 +217,12 @@ fun AuthPinScreen(
                 },
                 loadingLabel = "Please wait…",
                 busy = isSubmitting,
-                enabled = !isLocked && !isSubmitting,
+                enabled = canSubmitAuthPin(mode, remainingLockedMs, pinText) && !isSubmitting,
                 onClick = {
-                    if (isLocked || isSubmitting) return@ActionButton
+                    if (!canSubmitAuthPin(mode, remainingLockedMs, pinText) || isSubmitting) return@ActionButton
                     val pinManager = PinManager()
                     if (inSetupMode) {
-                        if (pinText.length != 6) {
+                        if (!isCompletePin(pinText)) {
                             errorMessage = "PIN must be exactly 6 digits."
                         } else if (pinText != confirmPinText) {
                             errorMessage = "PINs do not match."
@@ -227,26 +230,13 @@ fun AuthPinScreen(
                             val newPin = pinText
                             isSubmitting = true
                             scope.launch {
-                                val salt = withContext(Dispatchers.Default) { pinManager.generateSalt() }
-                                val hash = withContext(Dispatchers.Default) { pinManager.hashPin(newPin, salt) }
+                                // The counter and lockout stay as they are: only a
+                                // verified PIN clears them.
                                 val saved = withContext(Dispatchers.Default) {
-                                    pinManager.verifyPin(
-                                        newPin,
-                                        salt,
-                                        hash,
-                                        PinManager.DEFAULT_ITERATIONS,
-                                        PinManager.DEFAULT_ALGORITHM,
-                                    )
-                                } && repository.savePin(
-                                    hash,
-                                    salt,
-                                    PinManager.DEFAULT_ITERATIONS,
-                                    PinManager.DEFAULT_ALGORITHM,
-                                )
+                                    createPin(repository, pinManager, newPin, eraseSessions)
+                                }
                                 isSubmitting = false
                                 if (saved) {
-                                    repository.resetPinFailedAttempts()
-                                    repository.setPinLockoutUntil(0L)
                                     onAuthenticated()
                                 } else {
                                     errorMessage = "Could not save PIN. Please try again."
@@ -260,30 +250,26 @@ fun AuthPinScreen(
                         val pinToVerify = pinText
                         isSubmitting = true
                         scope.launch {
-                            val outcome = withContext(Dispatchers.Default) {
-                                decideAuthPinSubmit(repository, pinManager::verifyPin, pinToVerify)
+                            val result = withContext(Dispatchers.Default) {
+                                submitPinAttempt(repository, pinManager::verifyPin, pinToVerify)
                             }
                             isSubmitting = false
-                            when (outcome) {
+                            now = repository.getMonotonicNow()
+                            lockoutUntil = result.lockoutUntil
+                            when (result.decision) {
                                 is AuthPinSubmitDecision.NoPinConfigured,
                                 is AuthPinSubmitDecision.PinUnreadable -> {
                                     reProvisionMode = true
                                     errorMessage = ""
                                 }
+                                is AuthPinSubmitDecision.Incomplete -> {
+                                    errorMessage = "PIN must be exactly 6 digits."
+                                }
+                                is AuthPinSubmitDecision.Locked -> Unit
                                 is AuthPinSubmitDecision.IncorrectPin -> {
-                                    val attempts = repository.incrementPinFailedAttempts()
-                                    if (attempts >= PinLockoutPolicy.MAX_ATTEMPTS) {
-                                        val lockoutMs = PinLockoutPolicy.lockoutMs(attempts)
-                                        lockoutUntil = repository.getMonotonicNow() + lockoutMs
-                                        repository.setPinLockoutUntil(lockoutUntil)
-                                    }
-                                    errorMessage = "Incorrect PIN. Attempt ${attempts.coerceAtMost(PinLockoutPolicy.MAX_ATTEMPTS)} of ${PinLockoutPolicy.MAX_ATTEMPTS}."
+                                    errorMessage = "Incorrect PIN. Attempt ${result.attempts.coerceAtMost(PinLockoutPolicy.MAX_ATTEMPTS)} of ${PinLockoutPolicy.MAX_ATTEMPTS}."
                                 }
-                                is AuthPinSubmitDecision.Unlock -> {
-                                    repository.resetPinFailedAttempts()
-                                    repository.setPinLockoutUntil(0L)
-                                    onAuthenticated()
-                                }
+                                is AuthPinSubmitDecision.Unlock -> onAuthenticated()
                             }
                         }
                     }

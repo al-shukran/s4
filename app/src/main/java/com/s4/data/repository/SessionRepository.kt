@@ -53,12 +53,14 @@ class SessionRepository(
 
     /**
      * Saves [session] under a fresh code and returns it, or null on failure.
-     * Arms the background scrub alarm for the session's expiry.
+     * Its `createdAt` is set from the store's expiry clock (which never runs
+     * backward), and the background scrub alarm is armed for its expiry.
      */
     fun save(session: StampingSession): String? {
-        val code = store.save(session)
+        val stamped = session.copy(createdAt = store.now())
+        val code = store.save(stamped)
         if (code != null) {
-            expiryAlarm?.schedule(code, session.createdAt + EXPIRE_AFTER_MILLIS)
+            expiryAlarm?.schedule(code, stamped.createdAt + EXPIRE_AFTER_MILLIS)
         }
         return code
     }
@@ -81,6 +83,17 @@ class SessionRepository(
     /** All known live, unexpired session codes (expired ones are swept). */
     fun codes(): List<String> = store.codes()
 
+    /**
+     * Erases every saved session and disarms its alarm. Returns true only
+     * when none remains. Run before a PIN is set without the old PIN being
+     * verified: sessions saved under the old PIN must not become readable
+     * under the new one.
+     */
+    fun wipeAll(): Boolean {
+        expiryAlarm?.let { alarm -> store.storedCodes().forEach(alarm::cancel) }
+        return store.wipeAll()
+    }
+
     /** Physically deletes every session past its expiry. */
     fun sweepExpired() = store.sweepExpired()
 
@@ -90,7 +103,7 @@ class SessionRepository(
      */
     fun rescheduleAll() {
         val alarm = expiryAlarm ?: return
-        for (code in codes()) {
+        for (code in store.storedCodes()) {
             val session = store.load(code) ?: continue
             alarm.schedule(code, session.createdAt + EXPIRE_AFTER_MILLIS)
         }

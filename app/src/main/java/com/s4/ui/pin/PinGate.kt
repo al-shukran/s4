@@ -16,6 +16,7 @@
 
 package com.s4.ui.pin
 
+import com.s4.data.crypto.PinManager
 import com.s4.data.repository.PinRepository
 
 internal sealed class PinGateDecision {
@@ -45,13 +46,29 @@ internal sealed class AuthPinSubmitDecision {
     data object IncorrectPin : AuthPinSubmitDecision()
     data object NoPinConfigured : AuthPinSubmitDecision()
     data object PinUnreadable : AuthPinSubmitDecision()
+
+    /** Not exactly [PIN_LENGTH] digits: never verified, never counted. */
+    data object Incomplete : AuthPinSubmitDecision()
+
+    /** A lockout is in force: never verified, never counted. */
+    data object Locked : AuthPinSubmitDecision()
 }
+
+/** The PIN is exactly this many digits (setup enforces it). */
+internal const val PIN_LENGTH = 6
+
+/** True for a whole PIN: exactly [PIN_LENGTH] ASCII digits. */
+internal fun isCompletePin(pin: String): Boolean = pin.length == PIN_LENGTH && pin.all { it in '0'..'9' }
+
+/** What a PIN field keeps of typed [input]: digits only, at most [PIN_LENGTH]. */
+internal fun sanitizePinInput(input: String): String = input.filter { it in '0'..'9' }.take(PIN_LENGTH)
 
 internal fun decideAuthPinSubmit(
     repository: PinRepository,
     verifyPin: (String, ByteArray, ByteArray, Int, String) -> Boolean,
     typedPin: String,
 ): AuthPinSubmitDecision {
+    if (!isCompletePin(typedPin)) return AuthPinSubmitDecision.Incomplete
     return when (val decision = resolvePinGate(repository)) {
         is PinGateDecision.NoPinConfigured -> AuthPinSubmitDecision.NoPinConfigured
         is PinGateDecision.PinUnreadable -> AuthPinSubmitDecision.PinUnreadable
@@ -62,4 +79,79 @@ internal fun decideAuthPinSubmit(
                 AuthPinSubmitDecision.IncorrectPin
             }
     }
+}
+
+/** The outcome of one PIN submission and the throttle state after it. */
+internal data class PinAttemptResult(
+    val decision: AuthPinSubmitDecision,
+    val attempts: Int,
+    val lockoutUntil: Long,
+)
+
+/**
+ * The one path every PIN entry point (unlock screen, verify dialog) submits
+ * through, so they count attempts the same way: only a complete PIN checked
+ * against a readable verifier while no lockout is in force can change the
+ * counter. A wrong PIN is recorded durably before the result is returned; a
+ * right one clears the counter and the lockout.
+ */
+internal fun submitPinAttempt(
+    repository: PinRepository,
+    verifyPin: (String, ByteArray, ByteArray, Int, String) -> Boolean,
+    typedPin: String,
+): PinAttemptResult {
+    if (repository.getPinLockoutRemainingMs() > 0L) {
+        return PinAttemptResult(AuthPinSubmitDecision.Locked, repository.getPinFailedAttempts(), repository.getPinLockoutUntil())
+    }
+    return when (val decision = decideAuthPinSubmit(repository, verifyPin, typedPin)) {
+        AuthPinSubmitDecision.IncorrectPin -> {
+            val throttle = repository.recordFailedPinAttempt()
+            PinAttemptResult(decision, throttle.attempts, throttle.lockoutUntil)
+        }
+        AuthPinSubmitDecision.Unlock -> {
+            repository.resetPinFailedAttempts()
+            PinAttemptResult(decision, 0, 0L)
+        }
+        else -> PinAttemptResult(decision, repository.getPinFailedAttempts(), repository.getPinLockoutUntil())
+    }
+}
+
+/** Unlock-screen modes. */
+internal enum class AuthPinMode { Setup, Unlock, Unreadable }
+
+/**
+ * Whether the unlock screen's button may act. A lockout blocks every mode,
+ * including re-provisioning an unreadable PIN and setup, so a lockout cannot
+ * be skipped by making the PIN unreadable. Unlock also needs a complete PIN.
+ */
+internal fun canSubmitAuthPin(mode: AuthPinMode, lockoutRemainingMs: Long, typedPin: String): Boolean = when {
+    lockoutRemainingMs > 0L -> false
+    mode == AuthPinMode.Unlock -> isCompletePin(typedPin)
+    else -> true
+}
+
+/**
+ * Hashes and saves [newPin] as the PIN when no old PIN can be verified (first
+ * setup, or replacing a missing or unreadable PIN).
+ *
+ * Saved stamping sessions are erased first ([eraseSessions]); if that fails,
+ * no PIN is set. A session saved under the old PIN must never become readable
+ * under a PIN set without it. On a first setup there is nothing to erase.
+ *
+ * The failed-attempt counter and lockout are left as they are: they are
+ * cleared only by a verified PIN, so replacing an unreadable PIN never resets
+ * them.
+ */
+internal fun createPin(
+    repository: PinRepository,
+    pinManager: PinManager,
+    newPin: String,
+    eraseSessions: () -> Boolean,
+): Boolean {
+    if (!isCompletePin(newPin)) return false
+    if (!eraseSessions()) return false
+    val salt = pinManager.generateSalt()
+    val hash = pinManager.hashPin(newPin, salt)
+    return pinManager.verifyPin(newPin, salt, hash, PinManager.DEFAULT_ITERATIONS, PinManager.DEFAULT_ALGORITHM) &&
+        repository.savePin(hash, salt, PinManager.DEFAULT_ITERATIONS, PinManager.DEFAULT_ALGORITHM)
 }

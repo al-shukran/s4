@@ -103,7 +103,7 @@ fun PinVerifyDialog(
                     OutlinedTextField(
                         value = pinText,
                         onValueChange = { input ->
-                            pinText = input.filter { it.isDigit() }
+                            pinText = sanitizePinInput(input)
                             errorMessage = ""
                         },
                         label = { Text("PIN") },
@@ -124,47 +124,30 @@ fun PinVerifyDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (isLocked || isVerifying) return@Button
+                    if (isLocked || isVerifying || !isCompletePin(pinText)) return@Button
                     val pinToVerify = pinText
                     val pinManager = PinManager()
-                    when (val decision = resolvePinGate(repository)) {
-                        is PinGateDecision.NoPinConfigured -> {
-                            errorMessage = "No PIN configured."
+                    isVerifying = true
+                    scope.launch(Dispatchers.Main) {
+                        val result = withContext(Dispatchers.Default) {
+                            submitPinAttempt(repository, pinManager::verifyPin, pinToVerify)
                         }
-                        is PinGateDecision.PinUnreadable -> {
-                            errorMessage = "PIN data is unreadable. Action blocked."
-                        }
-                        is PinGateDecision.Verify -> {
-                            isVerifying = true
-                            scope.launch(Dispatchers.Main) {
-                                val ok = withContext(Dispatchers.Default) {
-                                    pinManager.verifyPin(
-                                        pinToVerify,
-                                        decision.salt,
-                                        decision.expectedHash,
-                                        decision.iterations,
-                                        decision.algorithm,
-                                    )
-                                }
-                                isVerifying = false
-                                if (ok) {
-                                    repository.resetPinFailedAttempts()
-                                    repository.setPinLockoutUntil(0L)
-                                    onVerified()
-                                } else {
-                                    val attempts = repository.incrementPinFailedAttempts()
-                                    if (attempts >= PinLockoutPolicy.MAX_ATTEMPTS) {
-                                        val lockoutMs = PinLockoutPolicy.lockoutMs(attempts)
-                                        lockoutUntil = repository.getMonotonicNow() + lockoutMs
-                                        repository.setPinLockoutUntil(lockoutUntil)
-                                    }
-                                    errorMessage = "Incorrect PIN. Attempt ${attempts.coerceAtMost(PinLockoutPolicy.MAX_ATTEMPTS)} of ${PinLockoutPolicy.MAX_ATTEMPTS}."
-                                }
+                        isVerifying = false
+                        now = repository.getMonotonicNow()
+                        lockoutUntil = result.lockoutUntil
+                        when (result.decision) {
+                            is AuthPinSubmitDecision.NoPinConfigured -> errorMessage = "No PIN configured."
+                            is AuthPinSubmitDecision.PinUnreadable -> errorMessage = "PIN data is unreadable. Action blocked."
+                            is AuthPinSubmitDecision.Incomplete -> errorMessage = "PIN must be exactly 6 digits."
+                            is AuthPinSubmitDecision.Locked -> Unit
+                            is AuthPinSubmitDecision.IncorrectPin -> {
+                                errorMessage = "Incorrect PIN. Attempt ${result.attempts.coerceAtMost(PinLockoutPolicy.MAX_ATTEMPTS)} of ${PinLockoutPolicy.MAX_ATTEMPTS}."
                             }
+                            is AuthPinSubmitDecision.Unlock -> onVerified()
                         }
                     }
                 },
-                enabled = !isLocked && !isVerifying,
+                enabled = !isLocked && !isVerifying && isCompletePin(pinText),
                 modifier = Modifier
                     .height(46.dp)
                     .testTag("pinVerifyConfirm"),

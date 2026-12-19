@@ -129,7 +129,7 @@ fun S4HeaderBar(
 
 /** Authentic Material 3 Bottom Navigation Bar for Split / Restore. */
 @Composable
-fun S4BottomNavigationBar(selectedSplit: Boolean, onSelect: (String) -> Unit) {
+fun S4BottomNavigationBar(selectedTab: String?, onSelect: (String) -> Unit) {
     val surfaceColor = MaterialTheme.colorScheme.surface
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
 
@@ -152,7 +152,7 @@ fun S4BottomNavigationBar(selectedSplit: Boolean, onSelect: (String) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             NavigationBarItem(
-                selected = selectedSplit,
+                selected = selectedTab == Routes.SPLIT,
                 onClick = { onSelect(Routes.SPLIT) },
                 icon = {
                     Icon(
@@ -170,7 +170,7 @@ fun S4BottomNavigationBar(selectedSplit: Boolean, onSelect: (String) -> Unit) {
                 modifier = Modifier.testTag("tabSplit"),
             )
             NavigationBarItem(
-                selected = !selectedSplit,
+                selected = selectedTab == Routes.RESTORE,
                 onClick = { onSelect(Routes.RESTORE) },
                 icon = {
                     Icon(

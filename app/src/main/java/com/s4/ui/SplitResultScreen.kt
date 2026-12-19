@@ -191,9 +191,7 @@ fun SplitResultScreen(
         }
 
         // ── Actions ────────────────────────────────────────────────────────
-        if (saveFailed) {
-            ErrorBanner(stringResource(R.string.save_failed))
-        }
+        ErrorBanner(if (saveFailed) stringResource(R.string.save_failed) else "")
 
         if (savedCode == null) {
             TextButton(

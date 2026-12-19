@@ -17,7 +17,6 @@
 package com.s4.data.repository
 
 import android.content.SharedPreferences
-import androidx.core.content.edit
 import com.s4.data.crypto.PinManager
 import java.util.Base64
 
@@ -45,6 +44,9 @@ data class PinData(
     }
 }
 
+/** Failed-attempt count and lockout deadline (on the monotonic clock; 0 = none). */
+data class PinThrottle(val attempts: Int, val lockoutUntil: Long)
+
 internal class PinStore(
     private val prefs: SharedPreferences,
     private val store: ProtectedPrefsStore,
@@ -59,8 +61,14 @@ internal class PinStore(
         private const val KEY_PIN_SALT = "pin_salt"
         private const val KEY_PIN_ITERATIONS = "pin_iterations"
         private const val KEY_PIN_ALGORITHM = "pin_algorithm"
-        private const val KEY_PIN_FAILED_ATTEMPTS = "pin_failed_attempts"
-        private const val KEY_PIN_LOCKOUT_UNTIL = "pin_lockout_until"
+        // Failed-attempt count and lockout deadline, one protected record
+        // ("attempts:deadline") so an edited value fails its integrity check.
+        private const val KEY_PIN_THROTTLE = "pin_throttle"
+
+        // Before the throttle was protected it was stored as plain values.
+        // They are not trusted and are deleted on the next write.
+        private const val LEGACY_KEY_PIN_FAILED_ATTEMPTS = "pin_failed_attempts"
+        private const val LEGACY_KEY_PIN_LOCKOUT_UNTIL = "pin_lockout_until"
 
         private val lockoutLock = Any()
     }
@@ -76,16 +84,15 @@ internal class PinStore(
     }
 
     /** Clears any stored PIN credential (record + legacy keys). */
-    fun clearPin() {
-        store.removeProtected(KEY_PIN_RECORD)
-        prefs.edit {
-            remove(KEY_PIN_RECORD)
-            remove(KEY_PIN_HASH)
-            remove(KEY_PIN_SALT)
-            remove(KEY_PIN_ITERATIONS)
-            remove(KEY_PIN_ALGORITHM)
-        }
-        resetPinFailedAttempts()
+    fun clearPin(): Boolean {
+        val removed = store.removeProtected(
+            KEY_PIN_RECORD,
+            KEY_PIN_HASH,
+            KEY_PIN_SALT,
+            KEY_PIN_ITERATIONS,
+            KEY_PIN_ALGORITHM,
+        )
+        return resetPinFailedAttempts() && removed
     }
 
     fun getPinData(): PinData? {
@@ -108,31 +115,45 @@ internal class PinStore(
         }
     }
 
-    fun getPinFailedAttempts(): Int = prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0)
+    fun getPinFailedAttempts(): Int = synchronized(lockoutLock) { readThrottle().attempts }
 
     fun incrementPinFailedAttempts(): Int {
         synchronized(lockoutLock) {
-            val count = getPinFailedAttempts() + 1
-            prefs.edit { putInt(KEY_PIN_FAILED_ATTEMPTS, count) }
+            val current = readThrottle()
+            val count = current.attempts + 1
+            writeThrottle(current.copy(attempts = count))
             return count
         }
     }
 
-    fun resetPinFailedAttempts() {
+    /**
+     * Records one wrong PIN: increments the counter and, at the policy's
+     * threshold, sets the lockout deadline, both in one durable write.
+     * Returns the new count and the deadline in force.
+     */
+    fun recordFailedPinAttempt(): PinThrottle {
         synchronized(lockoutLock) {
-            prefs.edit {
-                remove(KEY_PIN_FAILED_ATTEMPTS)
-                remove(KEY_PIN_LOCKOUT_UNTIL)
-            }
+            val current = readThrottle()
+            val count = current.attempts + 1
+            val lockoutMs = PinLockoutPolicy.lockoutMs(count)
+            val deadline = if (lockoutMs > 0L) clock.now() + lockoutMs else current.lockoutUntil
+            val next = PinThrottle(count, deadline)
+            writeThrottle(next)
+            return next
         }
     }
 
-    fun getPinLockoutUntil(): Long = prefs.getLong(KEY_PIN_LOCKOUT_UNTIL, 0L)
-
-    fun setPinLockoutUntil(deadline: Long) {
+    fun resetPinFailedAttempts(): Boolean {
         synchronized(lockoutLock) {
-            if (deadline > 0L) clock.persistNow()
-            prefs.edit { putLong(KEY_PIN_LOCKOUT_UNTIL, deadline) }
+            return store.removeProtected(KEY_PIN_THROTTLE, LEGACY_KEY_PIN_FAILED_ATTEMPTS, LEGACY_KEY_PIN_LOCKOUT_UNTIL)
+        }
+    }
+
+    fun getPinLockoutUntil(): Long = synchronized(lockoutLock) { readThrottle().lockoutUntil }
+
+    fun setPinLockoutUntil(deadline: Long): Boolean {
+        synchronized(lockoutLock) {
+            return writeThrottle(readThrottle().copy(lockoutUntil = deadline))
         }
     }
 
@@ -140,6 +161,46 @@ internal class PinStore(
         val deadline = getPinLockoutUntil()
         if (deadline <= 0L) return 0L
         return (deadline - clock.now()).coerceAtLeast(0L)
+    }
+
+    /**
+     * Reads the throttle state. A record or clock anchor that fails its
+     * integrity check fails closed: the counter is set to the lockout
+     * threshold and a fresh base lockout starts, written back so it holds.
+     */
+    private fun readThrottle(): PinThrottle {
+        clock.now() // surfaces an edited clock anchor before the deadline is trusted
+        val clockTampered = clock.consumeTampered()
+        val stored = if (prefs.contains(KEY_PIN_THROTTLE)) {
+            store.readProtectedValueOrNull(KEY_PIN_THROTTLE)?.let(::parseThrottle)
+        } else {
+            PinThrottle(0, 0L)
+        }
+        if (stored != null && !clockTampered) return stored
+        ProtectedPrefsStore.markTampered()
+        val failClosed = PinThrottle(
+            attempts = PinLockoutPolicy.MAX_ATTEMPTS,
+            lockoutUntil = clock.now() + PinLockoutPolicy.lockoutMs(PinLockoutPolicy.MAX_ATTEMPTS),
+        )
+        writeThrottle(failClosed)
+        return failClosed
+    }
+
+    private fun writeThrottle(throttle: PinThrottle): Boolean {
+        if (throttle.lockoutUntil > 0L && !clock.persistNow()) return false
+        if (!store.protectedPutString(KEY_PIN_THROTTLE, "${throttle.attempts}:${throttle.lockoutUntil}")) return false
+        if (prefs.contains(LEGACY_KEY_PIN_FAILED_ATTEMPTS) || prefs.contains(LEGACY_KEY_PIN_LOCKOUT_UNTIL)) {
+            store.removeProtected(LEGACY_KEY_PIN_FAILED_ATTEMPTS, LEGACY_KEY_PIN_LOCKOUT_UNTIL)
+        }
+        return true
+    }
+
+    private fun parseThrottle(value: String): PinThrottle? {
+        val parts = value.split(':')
+        if (parts.size != 2) return null
+        val attempts = parts[0].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+        val deadline = parts[1].toLongOrNull()?.takeIf { it >= 0L } ?: return null
+        return PinThrottle(attempts, deadline)
     }
 
     private fun buildRecord(pinHash: ByteArray, salt: ByteArray, iterations: Int, algorithm: String): String? {

@@ -159,9 +159,7 @@ fun PinManagementScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                if (errorMessage.isNotEmpty()) {
-                    ErrorBanner(errorMessage)
-                }
+                ErrorBanner(errorMessage)
             }
 
             Text(

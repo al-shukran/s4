@@ -37,7 +37,7 @@ class PinRepository(
     }
 
     private val store = ProtectedPrefsStore(prefs, crypto)
-    private val clock = MonotonicClock(prefs, elapsedRealtimeProvider)
+    private val clock = MonotonicClock(store, elapsedRealtimeProvider = elapsedRealtimeProvider)
     private val pinStore = PinStore(prefs, store, clock)
 
     fun isPinSet(): Boolean = pinStore.isPinSet()
@@ -50,7 +50,7 @@ class PinRepository(
     fun savePin(pinHash: ByteArray, salt: ByteArray, iterations: Int, algorithm: String): Boolean =
         pinStore.savePin(pinHash, salt, iterations, algorithm)
 
-    fun clearPin() = pinStore.clearPin()
+    fun clearPin(): Boolean = pinStore.clearPin()
 
     fun getPinData(): PinData? = pinStore.getPinData()
 
@@ -58,13 +58,15 @@ class PinRepository(
 
     fun incrementPinFailedAttempts(): Int = pinStore.incrementPinFailedAttempts()
 
-    fun resetPinFailedAttempts() = pinStore.resetPinFailedAttempts()
+    fun recordFailedPinAttempt(): PinThrottle = pinStore.recordFailedPinAttempt()
+
+    fun resetPinFailedAttempts(): Boolean = pinStore.resetPinFailedAttempts()
 
     fun getMonotonicNow(): Long = clock.now()
 
     fun getPinLockoutUntil(): Long = pinStore.getPinLockoutUntil()
 
-    fun setPinLockoutUntil(deadline: Long) = pinStore.setPinLockoutUntil(deadline)
+    fun setPinLockoutUntil(deadline: Long): Boolean = pinStore.setPinLockoutUntil(deadline)
 
     fun getPinLockoutRemainingMs(): Long = pinStore.getPinLockoutRemainingMs()
 

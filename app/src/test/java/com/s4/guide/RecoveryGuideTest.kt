@@ -16,10 +16,13 @@
 
 package com.s4.guide
 
+import com.s4.bip39.Bip39
 import com.s4.model.SplitParams
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class RecoveryGuideTest {
 
@@ -89,11 +92,37 @@ class RecoveryGuideTest {
     @Test
     fun renderGeneric_usesPlaceholders() {
         val text = RecoveryGuide.renderGeneric()
-        assertTrue(text.contains("**N** shares; any **T** are needed"))
+        assertTrue(text.contains("<N> shares; any <T> are needed"))
+        assertTrue(text.contains("Enter <T> shares"))
         assertTrue(text.contains("<fingerprint>"))
         assertTrue(text.contains("iancoleman.io/slip39"))
-        assertTrue(text.contains("The result is 16 or 32 bytes of hex"))
-        assertTrue(text.contains("Convert it to the 12 or 24 seed words"))
-        assertTrue(text.contains("Import the 12 or 24 seed words into any BIP-39 wallet"))
+        assertTrue(text.contains("The result is 16, 20, 24, 28 or 32 bytes of hex"))
+        assertTrue(text.contains("Import the 12, 15, 18, 21 or 24 seed words into any BIP-39 wallet"))
+    }
+
+    // #3: the guide is shown and copied as plain text, so no Markdown markers.
+    @Test
+    fun renderGeneric_hasNoMarkdownMarkers() {
+        val text = RecoveryGuide.renderGeneric()
+        assertFalse("the generic guide must not contain '*': $text", text.contains('*'))
+    }
+
+    // #12: every seed length the app splits is covered.
+    @Test
+    fun renderGeneric_coversEveryWordCountTheAppSplits() {
+        val text = RecoveryGuide.renderGeneric()
+        for (words in Bip39.VALID_WORD_COUNTS) {
+            val bytes = words * 4 / 3
+            assertTrue("missing $bytes bytes -> $words words", text.contains("$bytes bytes give $words words") || text.contains("$bytes give $words"))
+            assertTrue("missing $words in the word counts", Regex("\\b$words\\b").containsMatchIn(text))
+        }
+    }
+
+    // Where else: about.md reproduces the generic guide verbatim; keep it in sync.
+    @Test
+    fun aboutMd_reproducesTheGenericGuideVerbatim() {
+        val about = listOf(File("about.md"), File("../about.md")).first { it.exists() }.readText()
+        val block = Regex("```\\n(RECOVERY GUIDE[\\s\\S]*?)\\n```").find(about)?.groupValues?.get(1)
+        assertEquals(RecoveryGuide.renderGeneric().trimEnd(), block)
     }
 }

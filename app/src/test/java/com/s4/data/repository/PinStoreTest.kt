@@ -43,7 +43,7 @@ class PinStoreTest {
         ProtectedPrefsStore.consumeProcessTamperFlag()
         prefs = InMemorySharedPreferences()
         store = ProtectedPrefsStore(prefs, JvmPrefsCrypto())
-        clock = MonotonicClock(prefs) { 0L }
+        clock = MonotonicClock(store) { 0L }
         pinStore = PinStore(prefs, store, clock)
     }
 
@@ -291,7 +291,7 @@ class PinStoreTest {
         val failingStore = PinStore(
             commitFailingPrefs,
             protectedStore,
-            MonotonicClock(commitFailingPrefs) { 0L }
+            MonotonicClock(protectedStore) { 0L }
         )
 
         val result = failingStore.savePin(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), 1000, PinManager.DEFAULT_ALGORITHM)
@@ -535,6 +535,84 @@ class PinStoreTest {
 
         assertTrue(data1.hash.contentEquals(data2.hash))
         assertTrue(data1.salt.contentEquals(data2.salt))
+    }
+
+    // --- #10: the throttle state is integrity-protected ---
+
+    @Test
+    fun `the counter and deadline are stored protected, not as plain values`() {
+        pinStore.incrementPinFailedAttempts()
+
+        assertTrue(prefs.getString("pin_throttle", null)!!.startsWith("enc:"))
+        assertFalse(prefs.contains("pin_failed_attempts"))
+        assertFalse(prefs.contains("pin_lockout_until"))
+    }
+
+    @Test
+    fun `an edited throttle record is detected and fails closed`() {
+        pinStore.incrementPinFailedAttempts()
+        pinStore.incrementPinFailedAttempts()
+        // An edit cannot carry a valid MAC, so it must not read as a reset.
+        prefs.edit().putString("pin_throttle", "enc:AAAA:BBBB:CCCC").commit()
+
+        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, pinStore.getPinFailedAttempts())
+        assertTrue("a tampered throttle must lock", pinStore.getPinLockoutRemainingMs() > 0L)
+        assertTrue("a tampered throttle must latch the tamper flag", store.consumeTamperFlag())
+    }
+
+    @Test
+    fun `an edited clock anchor fails the lockout closed`() {
+        repeat(PinLockoutPolicy.MAX_ATTEMPTS) { pinStore.recordFailedPinAttempt() }
+        assertTrue(pinStore.getPinLockoutRemainingMs() > 0L)
+        // Raising the anchor would make the deadline look passed.
+        prefs.edit().putString("monotonic_clock", "enc:AAAA:BBBB:CCCC").commit()
+
+        val reloaded = PinStore(prefs, store, MonotonicClock(store) { 0L })
+        assertTrue("an edited anchor must not end the lockout", reloaded.getPinLockoutRemainingMs() > 0L)
+        assertTrue(reloaded.getPinFailedAttempts() >= PinLockoutPolicy.MAX_ATTEMPTS)
+        assertTrue(store.consumeTamperFlag())
+    }
+
+    @Test
+    fun `plain legacy counter values are not trusted and are removed on the next write`() {
+        prefs.edit().putInt("pin_failed_attempts", 0).putLong("pin_lockout_until", 0L).commit()
+
+        pinStore.incrementPinFailedAttempts()
+
+        assertEquals(1, pinStore.getPinFailedAttempts())
+        assertFalse(prefs.contains("pin_failed_attempts"))
+        assertFalse(prefs.contains("pin_lockout_until"))
+    }
+
+    @Test
+    fun `recordFailedPinAttempt locks at the threshold in one write`() {
+        repeat(PinLockoutPolicy.MAX_ATTEMPTS - 1) {
+            assertEquals(0L, pinStore.recordFailedPinAttempt().lockoutUntil)
+        }
+        val locked = pinStore.recordFailedPinAttempt()
+
+        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, locked.attempts)
+        assertEquals(PinLockoutPolicy.lockoutMs(PinLockoutPolicy.MAX_ATTEMPTS), locked.lockoutUntil)
+        val reloaded = PinStore(prefs, ProtectedPrefsStore(prefs, JvmPrefsCrypto()), MonotonicClock(store) { 0L })
+        assertEquals(locked.attempts, reloaded.getPinFailedAttempts())
+        assertEquals(locked.lockoutUntil, reloaded.getPinLockoutUntil())
+    }
+
+    // --- #8: throttle writes are synchronous and report failure ---
+
+    @Test
+    fun `a failed commit of the lockout deadline is reported`() {
+        prefs.failingCommits = setOf(prefs.commits + 1, prefs.commits + 2)
+
+        assertFalse(pinStore.setPinLockoutUntil(30_000L))
+    }
+
+    @Test
+    fun `a failed commit of the reset is reported`() {
+        pinStore.incrementPinFailedAttempts()
+        prefs.failingCommits = setOf(prefs.commits + 1)
+
+        assertFalse(pinStore.resetPinFailedAttempts())
     }
 
     /**

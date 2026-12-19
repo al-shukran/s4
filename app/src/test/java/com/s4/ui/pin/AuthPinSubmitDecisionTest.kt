@@ -18,10 +18,15 @@ package com.s4.ui.pin
 
 import com.s4.data.crypto.JvmPrefsCrypto
 import com.s4.data.crypto.PinManager
+import com.s4.data.repository.PinLockoutPolicy
 import com.s4.data.repository.PinRepository
+import com.s4.data.repository.ProtectedPrefsStore
+import com.s4.data.session.SessionStore
+import com.s4.model.StampingSession
 import com.s4.testutil.InMemorySharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -201,22 +206,174 @@ class AuthPinSubmitDecisionTest {
 
         assertEquals(
             AuthPinSubmitDecision.Unlock,
-            decideAuthPinSubmit(repository, spy, "anything")
+            decideAuthPinSubmit(repository, spy, "246810")
         )
         assertEquals(salt.toList(), capturedSalt?.toList())
         assertEquals(hash.toList(), capturedHash?.toList())
     }
 
     @Test
-    fun `short typed pin is decided only by the stored material, not length`() {
-        // The screen filters digits and enforces length at setup; at unlock the
-        // decision is purely whether the typed PIN matches the stored material.
+    fun `short typed pin is Incomplete, never a wrong PIN`() {
+        // #2: a short entry was never a PIN guess, so it is not decided (or
+        // counted) as an incorrect PIN.
         setReadablePin("123456")
         val pinManager = PinManager()
 
         assertEquals(
-            AuthPinSubmitDecision.IncorrectPin,
+            AuthPinSubmitDecision.Incomplete,
             decideAuthPinSubmit(repository, pinManager::verifyPin, "12")
         )
+    }
+
+    // --- #2: only a complete 6-digit PIN is verified or counted ---
+
+    private val notAPin = listOf("", "1", "12345", "1234567", "12345a")
+
+    @Test
+    fun `an entry that is not exactly 6 digits is Incomplete and never verified`() {
+        setReadablePin()
+        var verified = false
+        val spy: (String, ByteArray, ByteArray, Int, String) -> Boolean = { _, _, _, _, _ -> verified = true; false }
+
+        for (entry in notAPin) {
+            assertEquals("'$entry'", AuthPinSubmitDecision.Incomplete, decideAuthPinSubmit(repository, spy, entry))
+        }
+        assertFalse(verified)
+    }
+
+    @Test
+    fun `an empty, short or over-length entry does not change the failed-attempt counter`() {
+        setReadablePin()
+
+        repeat(PinLockoutPolicy.MAX_ATTEMPTS) {
+            for (entry in notAPin) submitPinAttempt(repository, rejectAll, entry)
+        }
+
+        assertEquals(0, repository.getPinFailedAttempts())
+        assertEquals(0L, repository.getPinLockoutRemainingMs())
+    }
+
+    @Test
+    fun `a complete wrong PIN is counted and locks at the threshold`() {
+        setReadablePin()
+
+        repeat(PinLockoutPolicy.MAX_ATTEMPTS - 1) {
+            assertEquals(AuthPinSubmitDecision.IncorrectPin, submitPinAttempt(repository, rejectAll, "000000").decision)
+        }
+        val last = submitPinAttempt(repository, rejectAll, "000000")
+
+        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, last.attempts)
+        assertTrue(repository.getPinLockoutRemainingMs() > 0L)
+    }
+
+    @Test
+    fun `no PIN is verified or counted while a lockout is in force`() {
+        setReadablePin()
+        repeat(PinLockoutPolicy.MAX_ATTEMPTS) { submitPinAttempt(repository, rejectAll, "000000") }
+        var verified = false
+        val spy: (String, ByteArray, ByteArray, Int, String) -> Boolean = { _, _, _, _, _ -> verified = true; true }
+
+        val result = submitPinAttempt(repository, spy, "123456")
+
+        assertEquals(AuthPinSubmitDecision.Locked, result.decision)
+        assertFalse(verified)
+        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, repository.getPinFailedAttempts())
+    }
+
+    @Test
+    fun `a right PIN clears the counter`() {
+        setReadablePin()
+        submitPinAttempt(repository, rejectAll, "000000")
+
+        assertEquals(AuthPinSubmitDecision.Unlock, submitPinAttempt(repository, acceptAll, "123456").decision)
+        assertEquals(0, repository.getPinFailedAttempts())
+    }
+
+    @Test
+    fun `PIN input keeps digits only and at most 6 of them`() {
+        assertEquals("123456", sanitizePinInput("1234567"))
+        assertEquals("123", sanitizePinInput("1a2b3"))
+        assertTrue(isCompletePin("123456"))
+        assertFalse(isCompletePin("1234567"))
+    }
+
+    @Test
+    fun `Unlock is enabled only for a complete PIN`() {
+        assertFalse(canSubmitAuthPin(AuthPinMode.Unlock, 0L, ""))
+        assertFalse(canSubmitAuthPin(AuthPinMode.Unlock, 0L, "12345"))
+        assertTrue(canSubmitAuthPin(AuthPinMode.Unlock, 0L, "123456"))
+    }
+
+    // --- #6: an unreadable PIN does not skip or reset the lockout ---
+
+    @Test
+    fun `a lockout blocks re-provisioning and setup as well as unlocking`() {
+        assertFalse(canSubmitAuthPin(AuthPinMode.Unreadable, 1_000L, ""))
+        assertFalse(canSubmitAuthPin(AuthPinMode.Setup, 1_000L, "123456"))
+        assertFalse(canSubmitAuthPin(AuthPinMode.Unlock, 1_000L, "123456"))
+        assertTrue(canSubmitAuthPin(AuthPinMode.Unreadable, 0L, ""))
+    }
+
+    @Test
+    fun `re-provisioning an unreadable PIN keeps the counter and the lockout`() {
+        setReadablePin()
+        repeat(PinLockoutPolicy.MAX_ATTEMPTS) { submitPinAttempt(repository, rejectAll, "000000") }
+        val lockedUntil = repository.getPinLockoutUntil()
+        corruptPinMaterial()
+
+        assertTrue(createPin(repository, PinManager(), "654321") { true })
+
+        assertTrue(repository.isPinUsable())
+        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, repository.getPinFailedAttempts())
+        assertEquals(lockedUntil, repository.getPinLockoutUntil())
+        assertTrue(repository.getPinLockoutRemainingMs() > 0L)
+    }
+
+    // --- GHSA-3q5x-qqr4-5g5h: a PIN set without the old one never opens old sessions ---
+
+    private fun sessionStore() = SessionStore(prefs, ProtectedPrefsStore(prefs, JvmPrefsCrypto()), nowProvider = { 1_000L })
+
+    private val stampingSession = StampingSession(
+        threshold = 2,
+        shareCount = 3,
+        shares = listOf("a", "b", "c"),
+        entropyHex = "00112233445566778899aabbccddeeff",
+        seedWordCount = 12,
+        fingerprint = "f",
+        passphraseUsed = false,
+        passphraseLocation = "",
+        createdAt = 1_000L,
+    )
+
+    @Test
+    fun `replacing an unreadable PIN erases the sessions saved under the old one`() {
+        setReadablePin()
+        val sessions = sessionStore()
+        val code = sessions.save(stampingSession)!!
+        corruptPinMaterial()
+
+        assertTrue(createPin(repository, PinManager(), "654321", sessions::wipeAll))
+
+        assertNull("a session saved under the old PIN must not open under the new one", sessions.load(code))
+        assertTrue(sessions.storedCodes().isEmpty())
+    }
+
+    @Test
+    fun `setting a PIN over a missing PIN record erases leftover sessions`() {
+        val sessions = sessionStore()
+        val code = sessions.save(stampingSession)!!
+        assertFalse(repository.isPinSet())
+
+        assertTrue(createPin(repository, PinManager(), "654321", sessions::wipeAll))
+
+        assertNull(sessions.load(code))
+    }
+
+    @Test
+    fun `no PIN is set when the sessions cannot be erased`() {
+        corruptPinMaterial()
+
+        assertFalse(createPin(repository, PinManager(), "654321") { false })
+        assertFalse("the unreadable PIN must not be replaced", repository.isPinUsable())
     }
 }

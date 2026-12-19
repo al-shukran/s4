@@ -17,6 +17,7 @@
 package com.s4.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -48,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -136,11 +138,23 @@ fun ActionButton(
 // ErrorBanner
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Animated inline error message — error-tinted banner. */
+/**
+ * Animated inline error message — error-tinted banner. Call it
+ * unconditionally and pass "" for no message, so clearing the message plays
+ * the exit fade (a caller that removes the banner from composition cuts it).
+ * Once fully hidden it emits nothing, so it adds no gap to a spaced layout.
+ */
 @Composable
 fun ErrorBanner(text: String, modifier: Modifier = Modifier) {
+    val visibleState = remember { MutableTransitionState(false) }
+    visibleState.targetState = text.isNotEmpty()
+    // The last message stays on screen while the banner fades out.
+    val lastText = remember { arrayOf(text) }
+    if (text.isNotEmpty()) lastText[0] = text
+    val shownText = text.ifEmpty { lastText[0] }
+    if (!visibleState.currentState && !visibleState.targetState) return
     AnimatedVisibility(
-        visible = text.isNotEmpty(),
+        visibleState = visibleState,
         enter   = fadeIn(tween(200)) + slideInVertically(tween(200)) { -8 },
         exit    = fadeOut(tween(150)),
         modifier = modifier,
@@ -156,7 +170,7 @@ fun ErrorBanner(text: String, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text  = text,
+                    text  = shownText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )

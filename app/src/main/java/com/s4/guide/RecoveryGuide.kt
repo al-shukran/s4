@@ -16,6 +16,7 @@
 
 package com.s4.guide
 
+import com.s4.bip39.Bip39
 import com.s4.model.SplitParams
 
 /**
@@ -89,17 +90,29 @@ object RecoveryGuide {
      * fingerprint by hand.
      */
     fun renderGeneric(): String = buildString {
+        // Every seed length the app splits: 4 bytes of entropy per 3 words.
+        val wordCounts = Bip39.VALID_WORD_COUNTS.sorted()
+        val byteCounts = wordCounts.map { it * 4 / 3 }
         append("RECOVERY GUIDE — keep this with your shares.\n\n")
-        append("This wallet's seed was split into **N** shares; any **T** are needed. ")
+        append("This wallet's seed was split into <N> shares; any <T> are needed. ")
         append("The shares are SLIP-39 mnemonic shares (real words, not hex).\n\n")
         append("To recover the wallet:\n\n")
-        append("1. Enter **T** shares into any SLIP-39 tool (e.g. $SLIP39_TOOL, or a Trezor device).\n\n")
-        append("2. The result is 16 or 32 bytes of hex. That value IS the BIP-39 entropy.\n\n")
-        append("3. Convert it to the 12 or 24 seed words at $BIP39_TOOL (\"Raw Entropy\" tab), or with:\n")
+        append("1. Enter <T> shares into any SLIP-39 tool (e.g. $SLIP39_TOOL, or a Trezor device).\n\n")
+        append("2. The result is ${orList(byteCounts)} bytes of hex. That value IS the BIP-39 entropy.\n\n")
+        append("3. Convert it to the seed words (${pairList(byteCounts, wordCounts)}) at $BIP39_TOOL (\"Raw Entropy\" tab), or with:\n")
         append("   pip install mnemonic\n")
         append("   python -c \"from mnemonic import Mnemonic; print(Mnemonic('english').to_mnemonic(bytes.fromhex('<hex>')))\"\n\n")
-        append("4. Import the 12 or 24 seed words into any BIP-39 wallet — that is the whole wallet. ")
+        append("4. Import the ${orList(wordCounts)} seed words into any BIP-39 wallet — that is the whole wallet. ")
         append("The fingerprint you should see is <fingerprint>.\n\n")
         append("The BIP-39 and SLIP-39 wordlists are published and frozen in their official specs.\n")
     }
+
+    /** "16 bytes give 12 words, 20 give 15, ..." */
+    private fun pairList(bytes: List<Int>, words: List<Int>): String =
+        bytes.zip(words).mapIndexed { i, (b, w) -> if (i == 0) "$b bytes give $w words" else "$b give $w" }
+            .joinToString(", ")
+
+    /** "a, b, c or d" — plain text, as the guide is copied verbatim. */
+    private fun orList(values: List<Int>): String =
+        values.dropLast(1).joinToString(", ") + " or " + values.last()
 }

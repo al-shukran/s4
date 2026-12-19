@@ -16,51 +16,108 @@
 
 package com.s4.data.repository
 
-import android.content.SharedPreferences
 import android.os.SystemClock
-import androidx.core.content.edit
 
+/**
+ * A clock that never runs backward: a persisted anchor plus the
+ * `elapsedRealtime` time since it was taken, so a reboot or a wall-clock
+ * rollback cannot move it back.
+ *
+ * The anchor is stored through [ProtectedPrefsStore] (HMAC-bound to [key]), so
+ * an edited anchor is detected: [consumeTampered] reports it once and the
+ * reading falls back to the start of the timeline until [persistNow] writes a
+ * fresh anchor. [floorProvider] lets a caller keep the clock at or above
+ * another source; the session store uses the wall clock, so the clock follows
+ * the wall clock forward but never back.
+ */
 internal class MonotonicClock(
-    private val prefs: SharedPreferences,
+    private val store: ProtectedPrefsStore,
+    private val key: String = KEY_PIN_CLOCK,
+    private val floorProvider: () -> Long = { 0L },
     private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
-    private companion object {
-        const val KEY_ANCHOR = "monotonic_clock_anchor"
-        const val KEY_ANCHOR_ELAPSED = "monotonic_clock_anchor_elapsed"
+    companion object {
+        const val KEY_PIN_CLOCK = "monotonic_clock"
+
+        // Before the anchor was protected it was stored as two plain longs.
+        // They are not trusted (a plain value could be raised to end a
+        // lockout early) and are deleted on the next write.
+        private const val LEGACY_KEY_ANCHOR = "monotonic_clock_anchor"
+        private const val LEGACY_KEY_ANCHOR_ELAPSED = "monotonic_clock_anchor_elapsed"
     }
 
     private var anchor = 0L
     private var anchorElapsed = 0L
 
+    // Cache of the last decrypted anchor, keyed by its stored blob, so the
+    // once-a-second countdown does not run the Keystore on every tick.
+    private var cachedBlob: String? = null
+    private var cachedAnchor: Pair<Long, Long>? = null
+
+    @Volatile
+    private var tampered = false
+
+    /** True once after an anchor failed its integrity check. */
+    fun consumeTampered(): Boolean {
+        val was = tampered
+        tampered = false
+        return was
+    }
+
+    @Synchronized
     fun now(): Long {
         val elapsed = elapsedRealtimeProvider()
         val (a, e) = effectiveBase(elapsed)
         anchor = a
         anchorElapsed = e
-        return a + (elapsed - e)
+        return maxOf(floorProvider(), a + (elapsed - e))
     }
 
-    fun persistNow() {
+    /** Persists the current reading; returns false when the write failed. */
+    @Synchronized
+    fun persistNow(): Boolean {
         val elapsed = elapsedRealtimeProvider()
         val (a, e) = effectiveBase(elapsed)
-        val next = a + (elapsed - e)
+        val next = maxOf(floorProvider(), a + (elapsed - e))
         anchor = next
         anchorElapsed = elapsed
-        prefs.edit {
-            putLong(KEY_ANCHOR, next)
-            putLong(KEY_ANCHOR_ELAPSED, elapsed)
+        if (!store.protectedPutString(key, "$next:$elapsed")) return false
+        if (store.readRawPref(LEGACY_KEY_ANCHOR) != null || store.readRawPref(LEGACY_KEY_ANCHOR_ELAPSED) != null) {
+            store.removeProtected(LEGACY_KEY_ANCHOR, LEGACY_KEY_ANCHOR_ELAPSED)
         }
+        return true
     }
 
     private fun effectiveBase(elapsed: Long): Pair<Long, Long> {
         var effAnchor = anchor
         var effElapsed = anchorElapsed
-        val persistedAnchor = prefs.getLong(KEY_ANCHOR, 0L)
-        if (persistedAnchor > effAnchor) {
-            effAnchor = persistedAnchor
-            effElapsed = prefs.getLong(KEY_ANCHOR_ELAPSED, 0L)
+        val persisted = persistedAnchor()
+        if (persisted != null && persisted.first > effAnchor) {
+            effAnchor = persisted.first
+            effElapsed = persisted.second
         }
         if (elapsed < effElapsed) effElapsed = elapsed
         return effAnchor to effElapsed
+    }
+
+    private fun persistedAnchor(): Pair<Long, Long>? {
+        val blob = store.readRawPref(key) ?: return null
+        if (blob == cachedBlob) return cachedAnchor
+        val parsed = store.readProtectedValueOrNull(key)?.let(::parse)
+        if (parsed == null) {
+            tampered = true
+            ProtectedPrefsStore.markTampered()
+        }
+        cachedBlob = blob
+        cachedAnchor = parsed
+        return parsed
+    }
+
+    private fun parse(value: String): Pair<Long, Long>? {
+        val parts = value.split(':')
+        if (parts.size != 2) return null
+        val a = parts[0].toLongOrNull() ?: return null
+        val e = parts[1].toLongOrNull() ?: return null
+        return a to e
     }
 }

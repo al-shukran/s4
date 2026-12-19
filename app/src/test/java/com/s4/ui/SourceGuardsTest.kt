@@ -1,0 +1,64 @@
+/*
+ * Copyright (C) 2026 The S4 project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.s4.ui
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Static guards for UI wiring that JVM unit tests cannot compose. */
+class SourceGuardsTest {
+
+    private val mainSources: File =
+        listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+
+    /**
+     * #4: an ErrorBanner removed from composition when its message clears never
+     * plays its exit fade. Every call site must call it unconditionally and
+     * pass "" for no message.
+     */
+    @Test
+    fun errorBannerIsNeverCalledConditionally() {
+        val offenders = mutableListOf<String>()
+        mainSources.walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            val lines = file.readLines()
+            lines.forEachIndexed { i, line ->
+                if (!line.contains("ErrorBanner(") || line.contains("fun ErrorBanner")) return@forEachIndexed
+                val previous = lines.subList(0, i).lastOrNull { it.isNotBlank() }?.trim().orEmpty()
+                val guarded = line.contains("?.let") ||
+                    Regex("""^(\}\s*else\s+)?if\s*\(.*\)\s*\{$""").matches(previous) ||
+                    Regex("""^\}?\s*else\s*\{$""").matches(previous) ||
+                    previous.endsWith("?.let {")
+                if (guarded) offenders += "${file.name}:${i + 1}: ${line.trim()}"
+            }
+        }
+        assertTrue("ErrorBanner must be called unconditionally:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
+    /**
+     * #11: the nav controller must be created above the PIN gate, so a re-lock
+     * keeps the back stack and unlocking returns to the split results.
+     */
+    @Test
+    fun navControllerOutlivesThePinGate() {
+        val main = File(mainSources, "com/s4/MainActivity.kt").readText()
+        val controller = main.indexOf("rememberNavController()")
+        val gate = main.indexOf("if (!isUnlocked)")
+        assertTrue("both must exist", controller >= 0 && gate >= 0)
+        assertTrue("rememberNavController() must come before the lock gate", controller < gate)
+    }
+}

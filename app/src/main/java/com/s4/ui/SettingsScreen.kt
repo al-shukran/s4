@@ -60,7 +60,7 @@ import java.util.Locale
 fun SettingsScreen(
     pinRepository: PinRepository,
     sessionRepository: SessionRepository,
-    onOpenSession: (String) -> Unit,
+    onOpenSession: (String, StampingSession) -> Unit,
     onManagePin: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -71,6 +71,7 @@ fun SettingsScreen(
     }
     var sessions by remember { mutableStateOf(loadSessions()) }
     var wipeCode by remember { mutableStateOf<String?>(null) }
+    var sessionNotice by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = { S4HeaderBar(showSettings = false, onSettingsClick = {}) },
@@ -137,6 +138,7 @@ fun SettingsScreen(
             }
 
             SectionCard(eyebrow = "Saved stamping sessions") {
+                ErrorBanner(sessionNotice)
                 if (sessions.isEmpty()) {
                     Text(
                         text = "No saved sessions. Save a split for metal stamping from the results screen.",
@@ -148,7 +150,15 @@ fun SettingsScreen(
                         SessionRow(
                             code = code,
                             session = session,
-                            onOpen = { onOpenSession(code) },
+                            onOpen = {
+                                when (val opened = openSavedSession(code, sessionRepository::load, loadSessions)) {
+                                    is SavedSessionOpen.Opened -> onOpenSession(code, opened.session)
+                                    is SavedSessionOpen.Unavailable -> {
+                                        sessions = opened.remaining
+                                        sessionNotice = SESSION_UNAVAILABLE
+                                    }
+                                }
+                            },
                             onErase = { wipeCode = code },
                         )
                     }
@@ -196,6 +206,27 @@ fun SettingsScreen(
         )
     }
 }
+
+internal const val SESSION_UNAVAILABLE = "This session has expired or can no longer be read, so it was removed from the list."
+
+internal sealed class SavedSessionOpen {
+    data class Opened(val session: StampingSession) : SavedSessionOpen()
+
+    /** The session is gone (expired since the list was built, or unreadable). */
+    data class Unavailable(val remaining: List<Pair<String, StampingSession>>) : SavedSessionOpen()
+}
+
+/**
+ * Opens a saved session from the Settings list. The list is built once, so a
+ * row can outlive its session (it expires while Settings is open); then the
+ * refreshed list is returned so the stale row goes and the user is told.
+ */
+internal fun openSavedSession(
+    code: String,
+    load: (String) -> StampingSession?,
+    listSessions: () -> List<Pair<String, StampingSession>>,
+): SavedSessionOpen =
+    load(code)?.let { SavedSessionOpen.Opened(it) } ?: SavedSessionOpen.Unavailable(listSessions())
 
 /** One saved stamping session: its paper code, T/N, expiry date, and actions. */
 @Composable
