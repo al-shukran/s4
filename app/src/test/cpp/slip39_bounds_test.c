@@ -1,15 +1,23 @@
 /*
- * Native bounds tests for the vendored bc-slip39 restore path, built with
- * AddressSanitizer and UndefinedBehaviorSanitizer by tools/host-jni/native-test.sh
- * (run before the JVM unit tests). Any out-of-bounds access aborts the run.
+ * Native tests for the vendored bc-slip39, bc-shamir and bc-crypto-base code,
+ * built with AddressSanitizer and UndefinedBehaviorSanitizer by
+ * tools/host-jni/native-test.sh (run before the JVM unit tests). Any
+ * out-of-bounds access or undefined behaviour aborts the run.
+ *
+ * Usage: slip39_bounds_test [test-name]  (no argument runs every test)
  */
 
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "bc-slip39.h"
+#include "rs1024.h"
 #include "slip39-errors.h"
+#include <bc-crypto-base/bc-crypto-base.h>
+#include <bc-shamir/shamir-constants.h>
+#include <bc-shamir/shamir.h>
 
 static int failures = 0;
 
@@ -85,14 +93,255 @@ static void parse_fifteen_letter_token(void) {
     CHECK(n == (uint32_t)-1, "15-letter token parsed as %u words", n);
 }
 
-int main(void) {
+/* Not in the public headers. */
+int decode_mnemonic(const uint16_t *mnemonic, uint32_t mnemonic_length, slip39_shard *shard);
+
+/* A checksum-valid share whose iteration exponent does not fit the 4-bit
+ * SLIP-39 field must be refused before any key stretching (issues #16, #33):
+ * an exponent of 20 or more overflows the iteration count. */
+static void combine_refuses_large_iteration_exponent(void) {
+    uint8_t secret[16];
+    for(int i = 0; i < 16; ++i) secret[i] = (uint8_t)(i + 1);
+    group_descriptor group = { 1, 1, NULL };
+    uint16_t words[MAX_WORDS];
+    uint32_t length = 0;
+    int generated = slip39_generate(1, &group, 1, secret, sizeof(secret), "", 0,
+                                    &length, words, MAX_WORDS, NULL, fixed_rng);
+    CHECK(generated == 1, "generate 1-of-1 returned %d", generated);
+    if(generated != 1) return;
+
+    const uint8_t exponents[] = { 16, 20, 31 };
+    for(size_t e = 0; e < sizeof(exponents); ++e) {
+        uint16_t share[MAX_WORDS];
+        memcpy(share, words, length * sizeof(uint16_t));
+        share[1] = (uint16_t)((share[1] & ~31u) | exponents[e]);
+        rs1024_create_checksum(share, length);
+        const uint16_t *ptrs[1] = { share };
+        uint8_t out[32];
+        int rv = slip39_combine(ptrs, length, 1, "", NULL, out, sizeof(out));
+        CHECK(rv == ERROR_INVALID_ITERATION_EXPONENT, "exponent %u returned %d", exponents[e], rv);
+    }
+
+    /* A small supported exponent (1, the Trezor default) still restores. */
+    uint16_t share[MAX_WORDS];
+    memcpy(share, words, length * sizeof(uint16_t));
+    share[1] = (uint16_t)((share[1] & ~31u) | 1u);
+    rs1024_create_checksum(share, length);
+    const uint16_t *ptrs[1] = { share };
+    uint8_t out[32];
+    int rv = slip39_combine(ptrs, length, 1, "", NULL, out, sizeof(out));
+    CHECK(rv == 16, "exponent 1 returned %d", rv);
+
+    int refused = slip39_generate(1, &group, 1, secret, sizeof(secret), "", 16,
+                                  &length, words, MAX_WORDS, NULL, fixed_rng);
+    CHECK(refused == ERROR_INVALID_ITERATION_EXPONENT, "generate at exponent 16 returned %d", refused);
+
+    /* The largest exponent of the format is accepted. Decoding only: the
+     * full key stretching takes minutes under the sanitizers. */
+    memcpy(share, words, generated * length * sizeof(uint16_t));
+    share[1] = (uint16_t)((share[1] & ~31u) | 15u);
+    rs1024_create_checksum(share, length);
+    slip39_shard shard;
+    rv = decode_mnemonic(share, length, &shard);
+    CHECK(rv == 16, "exponent 15 decode returned %d", rv);
+
+    /* An exponent above 10 round-trips to the same secret. */
+    generated = slip39_generate(1, &group, 1, secret, sizeof(secret), "", 11,
+                                &length, words, MAX_WORDS, NULL, fixed_rng);
+    CHECK(generated == 1, "generate at exponent 11 returned %d", generated);
+    if(generated != 1) return;
+    ptrs[0] = words;
+    rv = slip39_combine(ptrs, length, 1, "", NULL, out, sizeof(out));
+    CHECK(rv == 16 && memcmp(out, secret, 16) == 0, "exponent 11 round trip returned %d", rv);
+}
+
+/* Shares of two secrets made with the same fixed randomness share the
+ * identifier, so they can be mixed into one set that passes every metadata
+ * check: 3 groups, group threshold 2, each group 2-of-3 members. */
+#define SET_SHARES 9
+static uint32_t make_set(uint8_t seed, uint16_t *mnemonics) {
+    uint8_t secret[32];
+    for(int i = 0; i < 32; ++i) secret[i] = (uint8_t)(seed + i);
+    group_descriptor groups[3];
+    for(int i = 0; i < 3; ++i) {
+        groups[i].threshold = 2;
+        groups[i].count = 3;
+        groups[i].passwords = NULL;
+    }
+    uint32_t length = 0;
+    int generated = slip39_generate(2, groups, 3, secret, 32, "", 0, &length, mnemonics,
+                                    SET_SHARES * MAX_WORDS, NULL, fixed_rng);
+    CHECK(generated == SET_SHARES, "generate 2-of-3 groups returned %d", generated);
+    return generated == SET_SHARES ? length : 0;
+}
+
+/* group g, member m of a set made by make_set */
+#define SHARE(set, g, m) ((set) + ((g) * 3 + (m)) * length)
+
+static void combine_case(const char *name, const uint16_t **ptrs, uint32_t count, uint32_t length,
+                         int expect_ok) {
+    uint8_t out[32];
+    int rv = slip39_combine(ptrs, length, count, "", NULL, out, sizeof(out));
+    if(expect_ok) {
+        CHECK(rv == 32, "%s: combine returned %d", name, rv);
+    } else {
+        CHECK(rv == SHAMIR_ERROR_CHECKSUM_FAILURE, "%s: combine returned %d", name, rv);
+    }
+}
+
+/* Every share supplied must be checked, not only the first threshold groups
+ * and members (issue #34). */
+static void combine_checks_every_share(void) {
+    static uint16_t a[SET_SHARES * MAX_WORDS], b[SET_SHARES * MAX_WORDS];
+    uint32_t length = make_set(1, a);
+    if(!length || make_set(101, b) != length) return;
+
+    /* All nine shares of one set agree. */
+    const uint16_t *all[SET_SHARES];
+    for(int i = 0; i < SET_SHARES; ++i) all[i] = a + i * length;
+    combine_case("full set", all, SET_SHARES, length, 1);
+
+    /* Extra group whose members disagree, so its digest is wrong: last, then first. */
+    const uint16_t *bad_last[6] = { SHARE(a,0,0), SHARE(a,0,1), SHARE(a,1,0), SHARE(a,1,1),
+                                    SHARE(a,2,0), SHARE(b,2,1) };
+    combine_case("bad-digest group last", bad_last, 6, length, 0);
+    const uint16_t *bad_first[6] = { SHARE(a,2,0), SHARE(b,2,1), SHARE(a,0,0), SHARE(a,0,1),
+                                     SHARE(a,1,0), SHARE(a,1,1) };
+    combine_case("bad-digest group first", bad_first, 6, length, 0);
+
+    /* Extra group with a valid digest that is off the group polynomial. */
+    const uint16_t *foreign_group[6] = { SHARE(a,0,0), SHARE(a,0,1), SHARE(a,1,0), SHARE(a,1,1),
+                                         SHARE(b,2,0), SHARE(b,2,1) };
+    combine_case("foreign extra group", foreign_group, 6, length, 0);
+
+    /* Extra member beyond the member threshold that is off the member polynomial. */
+    const uint16_t *foreign_member[5] = { SHARE(a,0,0), SHARE(a,0,1), SHARE(b,0,2),
+                                          SHARE(a,1,0), SHARE(a,1,1) };
+    combine_case("foreign extra member", foreign_member, 5, length, 0);
+}
+
+/* hmac_sha256 and both PBKDF2 variants must give the same result when called
+ * from several threads at once (issue #17). The long key takes the hashed-key
+ * path of the HMAC setup. */
+#define HMAC_ROUNDS 20000
+typedef struct { uint8_t id; int wrong; uint8_t expected[32 + 32 + 64 + 64]; } thread_job;
+
+#define KDF_BYTES (32 + 32 + 64 + 64)
+static void kdf_outputs(uint8_t id, uint8_t out[KDF_BYTES]) {
+    uint8_t key[200], msg[40];
+    memset(key, id, sizeof(key));
+    memset(msg, (uint8_t)(id ^ 0x5a), sizeof(msg));
+    hmac_sha256(key, 16 + id, msg, sizeof(msg), out);
+    pbkdf2_hmac_sha256(key, 150, msg, sizeof(msg), 2, out + 32, 32);
+    pbkdf2_hmac_sha512(key, 150, msg, sizeof(msg), 2, out + 64, 64);
+    hmac_sha512(key, 150, msg, sizeof(msg), out + 128);
+}
+
+static void *kdf_worker(void *arg) {
+    thread_job *job = arg;
+    uint8_t got[KDF_BYTES];
+    for(int i = 0; i < HMAC_ROUNDS; ++i) {
+        kdf_outputs(job->id, got);
+        if(memcmp(job->expected, got, sizeof(got)) != 0) job->wrong++;
+    }
+    return NULL;
+}
+
+static void hmac_is_thread_safe(void) {
+    thread_job jobs[2] = { { .id = 1 }, { .id = 2 } };
+    pthread_t threads[2];
+    /* Expected values are computed before any second thread exists. */
+    for(int i = 0; i < 2; ++i) kdf_outputs(jobs[i].id, jobs[i].expected);
+    for(int i = 0; i < 2; ++i) pthread_create(&threads[i], NULL, kdf_worker, &jobs[i]);
+    for(int i = 0; i < 2; ++i) pthread_join(threads[i], NULL);
+    for(int i = 0; i < 2; ++i) {
+        CHECK(jobs[i].wrong == 0, "thread %d: %d of %d HMAC/PBKDF2 results wrong",
+              i, jobs[i].wrong, HMAC_ROUNDS);
+    }
+}
+
+/* Derived key bytes must not stay in stack frames after a call returns (issue
+ * #19). The stack is cleared, the call is made, and the region its frames used
+ * is searched for the result. */
+#define STACK_WINDOW 32768
+#define UNCHECKED __attribute__((noinline, no_sanitize("address", "undefined")))
+
+static UNCHECKED void clear_stack(void) {
+    volatile uint8_t window[STACK_WINDOW];
+    for(size_t i = 0; i < STACK_WINDOW; ++i) window[i] = 0;
+}
+
+static UNCHECKED int stack_holds(const uint8_t *needle, size_t n) {
+    volatile uint8_t window[STACK_WINDOW]; /* deliberately not initialized */
+    for(size_t i = 0; i + n <= STACK_WINDOW; ++i) {
+        size_t j = 0;
+        while(j < n && window[i + j] == needle[j]) ++j;
+        if(j == n) return 1;
+    }
+    return 0;
+}
+
+static uint8_t derived[64];
+static uint8_t shares_out[3 * 32];
+static const uint8_t wipe_secret[32] = { 7, 1, 8, 2, 8, 1, 8, 2, 8, 4, 5, 9 };
+
+static __attribute__((noinline)) void run_pbkdf2_sha256(void) {
+    pbkdf2_hmac_sha256(wipe_secret, 32, wipe_secret, 8, 2, derived, 32);
+}
+static __attribute__((noinline)) void run_pbkdf2_sha512(void) {
+    pbkdf2_hmac_sha512(wipe_secret, 32, wipe_secret, 8, 2, derived, 64);
+}
+static __attribute__((noinline)) void run_split(void) {
+    split_secret(2, 3, wipe_secret, 32, shares_out, NULL, fixed_rng);
+}
+
+static void kdf_leaves_no_stack_copy(void) {
+    clear_stack();
+    run_pbkdf2_sha256();
+    CHECK(!stack_holds(derived, 32), "PBKDF2-SHA256 output left on the stack");
+
+    clear_stack();
+    run_pbkdf2_sha512();
+    CHECK(!stack_holds(derived, 64), "PBKDF2-SHA512 output left on the stack");
+
+    /* The split digest is HMAC-SHA256(random part, secret); only its first 4
+     * bytes belong in a share. */
+    static uint8_t random_part[28], digest[32];
+    fixed_rng(random_part, sizeof(random_part), NULL);
+    hmac_sha256(random_part, sizeof(random_part), wipe_secret, 32, digest);
+    clear_stack();
+    run_split();
+    CHECK(!stack_holds(digest + 4, 28), "split digest left on the stack");
+}
+
+typedef struct { const char *name; void (*run)(void); } named_test;
+
+static void app_scheme_extra_groups(void) {
     /* The app's own 1-of-N scheme: N singleton groups, group threshold 1. */
     for(uint32_t use = 1; use <= 4; ++use) combine_extra_groups(1, 4, use);
     /* Group threshold 2 of 16 groups, every group supplied. */
     combine_extra_groups(2, 16, 16);
     combine_extra_groups(16, 16, 16);
-    combine_refuses_oversized_share_count();
-    parse_fifteen_letter_token();
+}
+
+static const named_test tests[] = {
+    { "extra-groups", app_scheme_extra_groups },
+    { "oversized-share-count", combine_refuses_oversized_share_count },
+    { "fifteen-letter-token", parse_fifteen_letter_token },
+    { "iteration-exponent", combine_refuses_large_iteration_exponent },
+    { "every-share-checked", combine_checks_every_share },
+    { "hmac-threads", hmac_is_thread_safe },
+    { "stack-wipes", kdf_leaves_no_stack_copy },
+};
+
+int main(int argc, char **argv) {
+    int ran = 0;
+    for(size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); ++i) {
+        if(argc > 1 && strcmp(argv[1], tests[i].name) != 0) continue;
+        tests[i].run();
+        ran++;
+    }
+    CHECK(ran > 0, "no test named %s", argc > 1 ? argv[1] : "");
 
     if(failures) {
         fprintf(stderr, "%d native check(s) failed\n", failures);

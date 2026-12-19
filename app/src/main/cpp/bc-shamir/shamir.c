@@ -33,6 +33,7 @@ uint8_t * create_digest(
     for(uint8_t j=0; j<4; ++j) {
         result[j] = buf[j];
     }
+    memzero(buf, sizeof(buf));
 
     return result;
 }
@@ -76,7 +77,7 @@ int32_t split_secret(
         // just return share_count copies of the secret
         uint8_t *share = result;
         for(uint8_t i=0; i< share_count; ++i, share += secret_length) {
-            for(uint8_t j=0; j<secret_length; ++j) {
+            for(uint32_t j=0; j<secret_length; ++j) {
                 share[j] = secret[j];
             }
         }
@@ -139,7 +140,7 @@ int32_t recover_secret(
     uint8_t valid = 1;
 
     if(threshold == 1) {
-        for(uint8_t j=0; j<share_length; ++j) {
+        for(uint32_t j=0; j<share_length; ++j) {
             secret[j] = shares[0][j];
         }
         return share_length;
@@ -166,6 +167,7 @@ int32_t recover_secret(
     memzero(verify, sizeof(verify));
 
     if(!valid) {
+        memzero(secret, share_length);
         return SHAMIR_ERROR_CHECKSUM_FAILURE;
     }
 

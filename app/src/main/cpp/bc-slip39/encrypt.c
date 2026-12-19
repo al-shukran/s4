@@ -66,7 +66,7 @@ void round_function(
     uint8_t pass[pass_length+2];
     sprintf( (char *) (pass+1), "%s", passphrase);
     pass[0] = i;
-    uint32_t iterations = BASE_ITERATION_COUNT << exp;
+    uint32_t iterations = (uint32_t)BASE_ITERATION_COUNT << exp;
     uint8_t saltr[salt_length + r_length];
 
     memcpy(saltr, salt, salt_length);
@@ -76,6 +76,9 @@ void round_function(
                        saltr, salt_length+r_length,
                        iterations,
                        dest, dest_length);
+
+    memzero(pass, sizeof(pass));
+    memzero(saltr, sizeof(saltr));
 }
 
 void feistel(
@@ -114,6 +117,7 @@ void feistel(
             r[j] = r[j] ^ f[j];
         }
     }
+    memzero(f, sizeof(f));
 }
 
 void slip39_encrypt(

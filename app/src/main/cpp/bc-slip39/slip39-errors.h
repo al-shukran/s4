@@ -24,5 +24,6 @@
 #define ERROR_INVALID_PADDING                 (-14)
 #define ERROR_NOT_ENOUGH_GROUPS               (-15)
 #define ERROR_INVALID_SHARD_BUFFER            (-16)
+#define ERROR_INVALID_ITERATION_EXPONENT      (-17)
 
 #endif /* SLIP39_ERRORS_H */

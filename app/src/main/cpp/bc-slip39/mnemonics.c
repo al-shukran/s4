@@ -13,8 +13,12 @@
 
 #ifdef ARDUINO
 #include "bc-shamir.h"
+#include "interpolate.h"
+#include "bc-crypto-base.h"
 #else
 #include <bc-shamir/bc-shamir.h>
+#include <bc-shamir/interpolate.h>
+#include <bc-crypto-base/bc-crypto-base.h>
 #endif
 
 #include <stdio.h>
@@ -76,6 +80,9 @@ int decode_mnemonic(
 
     shard->identifier = mnemonic[0] << 5 | mnemonic[1] >> 5;
     shard->iteration_exponent = mnemonic[1] & 31;
+    if(shard->iteration_exponent > MAX_ITERATION_EXPONENT) {
+        return ERROR_INVALID_ITERATION_EXPONENT;
+    }
     shard->group_index = mnemonic[2] >> 6;
     shard->group_threshold = group_threshold;
     shard->group_count = group_count;
@@ -216,12 +223,12 @@ int generate_shards(
         }
 
         // clean up
-        memset(member_shares, 0, sizeof(member_shares));
+        memzero(member_shares, sizeof(member_shares));
     }
 
     // clean up stack
-    memset(encrypted_master_secret, 0, sizeof(encrypted_master_secret));
-    memset(group_shares, 0, sizeof(group_shares));
+    memzero(encrypted_master_secret, sizeof(encrypted_master_secret));
+    memzero(group_shares, sizeof(group_shares));
 
     // return the number of shards generated
     return shard_count;
@@ -246,6 +253,10 @@ int slip39_generate(
 ) {
     if(master_secret_length < MIN_STRENGTH_BYTES) {
         return ERROR_SECRET_TOO_SHORT;
+    }
+
+    if(iteration_exponent > MAX_ITERATION_EXPONENT) {
+        return ERROR_INVALID_ITERATION_EXPONENT;
     }
 
     // Figure out how many shards we are dealing with
@@ -278,7 +289,7 @@ int slip39_generate(
     unsigned int remaining_buffer = buffer_size;
     unsigned int word_count = 0;
 
-    for(uint16_t i =0; !error && i<total_shards ; ++i) {
+    for(int i =0; !error && i<total_shards ; ++i) {
         int words = encode_mnemonic(&shards[i], mnemonic, remaining_buffer);
         if(words < 0) {
             error = words;
@@ -289,9 +300,9 @@ int slip39_generate(
         mnemonic += word_count;
     }
 
-    memset(shards,0,sizeof(shards));
+    memzero(shards,sizeof(shards));
     if(error) {
-        memset(mnemonics, 0, buffer_size);
+        memzero(mnemonics, buffer_size * sizeof(uint16_t));
         return 0;
     }
 
@@ -307,6 +318,37 @@ int combine_shards_internal(
     uint8_t *buffer,            // working space, and place to return secret
     uint32_t buffer_length      // total amount of working space
 );
+
+// The first `threshold` of the `count` points (x[i], y[i]) define the sharing
+// polynomial. Every further point must lie on it, otherwise one of the shares
+// is wrong. Returns 0, or a negative error code.
+static int check_extra_shares(
+    uint8_t threshold,
+    const uint8_t *x,
+    const uint8_t **y,
+    uint8_t count,
+    uint32_t length
+) {
+    uint8_t expected[32];
+    uint8_t diff = 0;
+    int error = 0;
+
+    for(uint8_t k=threshold; k<count; ++k) {
+        if(interpolate(threshold, x, length, y, x[k], expected) < 0) {
+            error = SHAMIR_ERROR_INTERPOLATION_FAILURE;
+            break;
+        }
+        for(uint32_t j=0; j<length; ++j) {
+            diff |= expected[j] ^ y[k][j];
+        }
+    }
+    memzero(expected, sizeof(expected));
+
+    if(!error && diff) {
+        error = SHAMIR_ERROR_CHECKSUM_FAILURE;
+    }
+    return error;
+}
 
 
 /**
@@ -398,59 +440,52 @@ int combine_shards_internal(
 
     // here, all of the shards are unpacked into member groups. Now we go through each
     // group and recover the group secret, and then use the result to recover the
-    // master secret
+    // master secret. Every share supplied is checked: shares beyond a threshold
+    // must lie on the polynomial the first threshold shares define.
     uint8_t gx[16];
     const uint8_t *gy[16];
-
-    // allocate enough space for the group shards and the encrypted master secret
-    uint8_t group_shares[secret_length * (group_threshold + 1)];
-    uint8_t *group_share = group_shares;
+    uint8_t group_secrets[16][32];
+    uint8_t master[32];
 
     for(uint8_t i=0; !error && i<next_group; ++i) {
         gx[i] = groups[i].group_index;
+        gy[i] = group_secrets[i];
         if(groups[i].count < groups[i].member_threshold) {
             error = ERROR_NOT_ENOUGH_MEMBER_SHARDS;
             break;
         }
 
-        // group_shares holds group_threshold group secrets plus the master
-        // secret, so only the first group_threshold groups are recovered.
-        if(i >= group_threshold) {
-            continue;
-        }
-
         int recovery = recover_secret(
             groups[i].member_threshold, groups[i].member_index,
-            groups[i].value, secret_length, group_share);
-
+            groups[i].value, secret_length, group_secrets[i]);
         if(recovery < 0) {
             error = recovery;
-            break;
+        } else {
+            error = check_extra_shares(groups[i].member_threshold, groups[i].member_index,
+                groups[i].value, groups[i].count, secret_length);
         }
-        gy[i] = group_share;
-
-        group_share += recovery;
     }
 
-    int recovery = 0;
     if(!error) {
-        recovery = recover_secret(group_threshold, gx, gy, secret_length, group_share);
-    }
-
-    if(recovery < 0) {
-        error = recovery;
+        int recovery = recover_secret(group_threshold, gx, gy, secret_length, master);
+        if(recovery < 0) {
+            error = recovery;
+        } else {
+            error = check_extra_shares(group_threshold, gx, gy, next_group, secret_length);
+        }
     }
 
     // decrypt copy the result to the beinning of the buffer supplied
     if(!error) {
-        slip39_decrypt(group_share, secret_length, passphrase, iteration_exponent, identifier, buffer);
+        slip39_decrypt(master, secret_length, passphrase, iteration_exponent, identifier, buffer);
     }
 
     // clean up stack
-    memset(group_shares,0,sizeof(group_shares));
-    memset(gx,0,sizeof(gx));
-    memset(gy,0,sizeof(gy));
-    memset(groups,0,sizeof(groups));
+    memzero(group_secrets, sizeof(group_secrets));
+    memzero(master, sizeof(master));
+    memzero(gx, sizeof(gx));
+    memzero(gy, sizeof(gy));
+    memzero(groups, sizeof(groups));
 
     if(error) {
         return error;
@@ -496,7 +531,7 @@ int slip39_combine(
         result = combine_shards_internal(shards, mnemonics_shards, passphrase, passwords, buffer, buffer_length);
     }
 
-    memset(shards,0,sizeof(shards));
+    memzero(shards,sizeof(shards));
 
     return result;
 }
@@ -512,6 +547,7 @@ void encrypt_shard(
     uint8_t temp[shard->value_length];
     slip39_encrypt(shard->value, shard->value_length, passphrase, shard->iteration_exponent, shard->identifier, temp);
     memcpy(shard->value, temp, shard->value_length);
+    memzero(temp, sizeof(temp));
 }
 
 void decrypt_shard(
@@ -521,4 +557,5 @@ void decrypt_shard(
     uint8_t temp[shard->value_length];
     slip39_decrypt(shard->value, shard->value_length, passphrase, shard->iteration_exponent, shard->identifier, temp);
     memcpy(shard->value, temp, shard->value_length);
+    memzero(temp, sizeof(temp));
 }

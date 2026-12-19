@@ -23,6 +23,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.Provider
+import java.security.SecureRandomSpi
+import java.security.Security
 
 /**
  * JVM-side tests of the [Slip39] facade against the real native bc-slip39 code
@@ -196,6 +199,15 @@ class Slip39Test {
     }
 
     @Test
+    fun describe_namesExponentAndDigestErrors() {
+        assertEquals(
+            "unsupported iteration exponent: the shares use a key-stretching setting S4 does not support",
+            Slip39Exception.describe(-17),
+        )
+        assertEquals("share digest mismatch: one or more shares are incorrect", Slip39Exception.describe(-104))
+    }
+
+    @Test
     fun split_rejectsOddSecretLength() {
         assertThrows(IllegalArgumentException::class.java) {
             Slip39.split(SplitParams(3, 5), ByteArray(17))
@@ -308,5 +320,35 @@ class Slip39Test {
         val isExtendable: Boolean get() = description.contains("xtendable", ignoreCase = true)
     }
 
+    @Test
+    fun split_failsWithNoSharesWhenSecureRandomFails() {
+        @Suppress("DEPRECATION")
+        val provider = object : Provider(FAILING_PROVIDER, 1.0, "SecureRandom that always fails") {
+            init {
+                put("SecureRandom.Failing", FailingRandomSpi::class.java.name)
+            }
+        }
+        Security.insertProviderAt(provider, 1)
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                Slip39.split(SplitParams(2, 3), ByteArray(16) { it.toByte() })
+            }
+        } finally {
+            Security.removeProvider(FAILING_PROVIDER)
+        }
+        // The normal source works again once the failing provider is gone.
+        assertEquals(3, Slip39.split(SplitParams(2, 3), ByteArray(16) { it.toByte() }).size)
+    }
+
+    class FailingRandomSpi : SecureRandomSpi() {
+        override fun engineSetSeed(seed: ByteArray) = Unit
+        override fun engineNextBytes(bytes: ByteArray): Unit = throw IllegalStateException("no entropy")
+        override fun engineGenerateSeed(numBytes: Int): ByteArray = throw IllegalStateException("no entropy")
+    }
+
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        const val FAILING_PROVIDER = "S4FailingRandom"
+    }
 }
