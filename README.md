@@ -98,7 +98,7 @@ The result: if an adversary pressures the user to unlock the phone, or guesses t
 
 The **256-bit BIP-39 entropy** (not the 512-byte PBKDF2 seed) is the secret that gets sharded. Recovery returns that entropy, which converts deterministically back to the exact original words (the BIP-39 checksum is recomputed, never stored) — the same round-trip SSKR performs. A 256-bit secret yields **33-word shares**; smaller secrets yield 20/23/27/30-word shares.
 
-The crypto is vendored C — `bc-shamir`, `bc-slip39`, and a `bc-crypto-base` subset (SHA-2, HMAC, PBKDF2, memzero) — built with CMake + NDK and exposed to Kotlin through two thin JNI facades (`shamir_jni.cpp`, `slip39_jni.cpp`). No OpenSSL: SLIP-39's encryption is a Luby-Rackoff network keyed by PBKDF2-HMAC-SHA256. Randomness comes from Android `SecureRandom`, bridged into the C `random_generator` callback.
+The crypto is vendored C — `bc-shamir`, `bc-slip39`, and a `bc-crypto-base` subset (SHA-2, HMAC, PBKDF2, memzero) — built with CMake + NDK and exposed to Kotlin through one thin JNI facade (`slip39_jni.cpp`). No OpenSSL: SLIP-39's encryption is a Luby-Rackoff network keyed by PBKDF2-HMAC-SHA256. Randomness comes from Android `SecureRandom`, bridged into the C `random_generator` callback.
 
 The app uses a single SLIP-39 group (`group_threshold = 1`, `[{threshold=T, count=N}]`), `iteration_exponent = 0`, and an empty SLIP-39 encryption passphrase. The **BIP-39 passphrase** ("25th word") is deliberately **never sharded** — it is a single secret the user preserves separately and the Recovery Guide documents. Sharding a low-entropy passphrase would let T−1 shareholders brute-force it offline; keeping it out of the shares removes that vector.
 
@@ -123,7 +123,7 @@ The app uses a single SLIP-39 group (`group_threshold = 1`, `[{threshold=T, coun
 | AGP / Gradle | 9.3.1 / 9.7.0 |
 | compileSdk / targetSdk / minSdk | 37 / 37 / 26 |
 | NDK / CMake | 29.0.14206865 / 3.22+ |
-| JNI facades | `shamir_jni` + `slip39_jni` (arm64-v8a, armeabi-v7a, x86_64) |
+| JNI facade | `slip39_jni` (arm64-v8a, armeabi-v7a, x86_64) |
 | Native crypto | vendored bc-shamir, bc-slip39, bc-crypto-base (pinned) |
 
 ## Project layout
@@ -148,7 +148,7 @@ s4/
 │  │  │  ├─ data/repository/         # PinStore, PinRepository, SessionRepository, PinLockoutPolicy, MonotonicClock, ProtectedPrefsStore
 │  │  │  ├─ data/session/            # stamping sessions: SessionStore, SessionCodec, SessionCodeGenerator, SessionExpiryAlarm + boot/expiry receivers
 │  │  │  ├─ navigation/Routes.kt     # SPLIT/RESTORE/GUIDE/SETTINGS/PIN_MANAGE
-│  │  │  ├─ crypto/                  # Slip39.kt, Shamir.kt, ShareCodec.kt, wordlists
+│  │  │  ├─ crypto/                  # Slip39.kt, ShareCodec.kt, wordlists
 │  │  │  ├─ bip39/Bip39.kt           # entropy ⇄ words, seed derivation, fingerprint
 │  │  │  ├─ guide/RecoveryGuide.kt   # the verbatim Recovery Guide builder
 │  │  │  └─ model/SplitParams.kt
@@ -180,7 +180,7 @@ You can also call the wrapper directly, e.g. `./gradlew :app:assembleDebug` or `
 ## Testing
 
 - **190+ JVM unit tests, 0 failures** (verified): 91 original (BIP-39 round-trips/fingerprint, SLIP-39 generation/combine — 11 valid/30 invalid trezor vectors, Shamir, ShareCodec, Guide, WordCompletion, full word-count matrix) + 60+ PIN suite ported from Airgate's well-tested gap: `PinManagerTest` (PBKDF2 iterations/algorithm/salt, constant-time verify, short-PIN reject), `PinLockoutPolicyTest` (5→30s doubling to 24h cap, overflow guards), `PinStoreTest` (single-record vs legacy, refusal on empty/invalid, tamper flag, anti-downgrade), `MonotonicClockTest` (reboot survival, never-backwards), `PinGateTest`/`AuthPinSubmitDecisionTest` (NoPinConfigured/PinUnreadable/Verify branches) + 40+ stamping-session suite: `SessionCodecTest` (round-trips, field-count guard, bounds, fail-closed malformed records), `SessionCodeGeneratorTest` (unambiguous alphabet, uniqueness, request-code collision-freedom), `SessionStoreTest` (persist/reload, multi-session coexistence, delete keeps the registry protected, save rollback on failed registry write, 7-day lazy expiry + sweep, legacy plaintext-registry recovery, fail-closed corruption). Unit tests exercise the real C code through a host dylib (`tools/host-jni/build-host.sh`).
-- **40+ instrumented tests**: end-to-end Compose flows (`SplitRestoreFlowTest` — split 24-word → copy → restore 3/5, passphrase fingerprint, errors, guide copy; PIN flows — setup/unlock/lockout, Settings → Change/Remove, tamper; `StampFlowInstrumentedTest` — save for stamping, resume by code + PIN, multiple sessions, done-stamping wipe, Settings list/open/erase) plus SLIP-39 and Shamir vector/round-trip tests on the device `.so`. `make screens` parks on every screen (incl. the stamping save/resume/settings screens) as well (`ScreenshotCaptureTest`).
+- **40+ instrumented tests**: end-to-end Compose flows (`SplitRestoreFlowTest` — split 24-word → copy → restore 3/5, passphrase fingerprint, errors, guide copy; PIN flows — setup/unlock/lockout, Settings → Change/Remove, tamper; `StampFlowInstrumentedTest` — save for stamping, resume by code + PIN, multiple sessions, done-stamping wipe, Settings list/open/erase) plus SLIP-39 vector/round-trip tests on the device `.so`. `make screens` parks on every screen (incl. the stamping save/resume/settings screens) as well (`ScreenshotCaptureTest`).
 
 ## Documentation
 

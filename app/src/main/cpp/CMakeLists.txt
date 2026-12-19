@@ -3,7 +3,7 @@ project("s4crypto" C CXX)
 
 # Vendored bc-shamir + the bc-crypto-base subset it needs (SHA-256/512,
 # HMAC-SHA256, PBKDF2-HMAC-SHA256/SHA512, memzero). No external linkage; this is
-# a self-contained static library shared by both JNI facades.
+# a self-contained static library used by the SLIP-39 JNI facade.
 add_library(shamir STATIC
     bc-shamir/shamir.c
     bc-shamir/hazmat.c
@@ -47,19 +47,8 @@ set_target_properties(slip39 PROPERTIES
 
 target_link_libraries(slip39 shamir)
 
-# JNI facades. Built for arm64-v8a, armeabi-v7a, and x86_64
+# JNI facade. Built for arm64-v8a, armeabi-v7a, and x86_64
 # (see app/build.gradle.kts abiFilters).
-add_library(shamir_jni SHARED
-    shamir_jni.cpp
-)
-
-target_include_directories(shamir_jni PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/bc-shamir
-    ${CMAKE_CURRENT_SOURCE_DIR}/bc-crypto-base
-)
-
-target_link_libraries(shamir_jni shamir)
-
 add_library(slip39_jni SHARED
     slip39_jni.cpp
 )

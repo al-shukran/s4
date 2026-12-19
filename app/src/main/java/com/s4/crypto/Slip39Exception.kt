@@ -46,6 +46,9 @@ class Slip39Exception(val code: Int, message: String) : IllegalArgumentException
             ERROR_INVALID_PADDING -> "invalid padding"
             ERROR_NOT_ENOUGH_GROUPS -> "not enough groups"
             ERROR_INVALID_SHARD_BUFFER -> "invalid shard buffer"
+            ERROR_INVALID_ITERATION_EXPONENT ->
+                "unsupported iteration exponent: the shares use a key-stretching setting S4 does not support"
+            SHAMIR_ERROR_CHECKSUM_FAILURE -> "share digest mismatch: one or more shares are incorrect"
             else -> "unknown SLIP-39 error"
         }
 
@@ -65,5 +68,7 @@ class Slip39Exception(val code: Int, message: String) : IllegalArgumentException
         private const val ERROR_INVALID_PADDING = -14
         private const val ERROR_NOT_ENOUGH_GROUPS = -15
         private const val ERROR_INVALID_SHARD_BUFFER = -16
+        private const val ERROR_INVALID_ITERATION_EXPONENT = -17
+        private const val SHAMIR_ERROR_CHECKSUM_FAILURE = -104
     }
 }

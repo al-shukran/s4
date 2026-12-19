@@ -32,6 +32,7 @@
 //
 // Randomness: the bc-slip39 `random_generator` callback bridges to Android
 // `java.security.SecureRandom` (per plan.md) via a cached global reference.
+// If any fill fails, nativeGenerate throws and returns no shares.
 //
 // Errors: negative bc-slip39 error codes (see slip39-errors.h) are surfaced as
 // a typed com.s4.crypto.Slip39Exception (code + description); input
@@ -49,9 +50,20 @@
 extern "C" {
 #include "bc-slip39.h"
 #include <bc-crypto-base/bc-crypto-base.h>
+#include <bc-shamir/shamir-constants.h>
 }
 
 namespace {
+
+// Wipes a buffer that holds secret material when it goes out of scope, so
+// every exit path, early returns included, clears it.
+struct WipeOnExit {
+    void* data;
+    size_t size;
+    ~WipeOnExit() {
+        if (data != nullptr && size > 0) memzero(data, size);
+    }
+};
 
 // ---------------------------------------------------------------------------
 // SecureRandom bridge (bc-slip39 random_generator callback)
@@ -61,56 +73,68 @@ struct RngContext {
     JNIEnv* env;
     jobject secure_random;  // global reference, created lazily
     jmethodID next_bytes;   // SecureRandom.nextBytes([B)V
+    bool failed;            // set once any fill did not get SecureRandom bytes
 };
 
-void secure_random_fill(uint8_t* buf, size_t len, void* ctx) {
-    if (buf != nullptr && len > 0) {
-        memzero(buf, len);
-    }
-    RngContext* rng = static_cast<RngContext*>(ctx);
+// Fills buf from SecureRandom. Returns false when the bytes could not be
+// obtained; buf is then left zeroed and must not be used.
+bool fill_from_secure_random(RngContext* rng, uint8_t* buf, size_t len) {
     JNIEnv* env = rng->env;
-    if (env->ExceptionCheck()) return;
+    if (env->ExceptionCheck()) return false;
 
     if (rng->secure_random == nullptr) {
         jclass cls = env->FindClass("java/security/SecureRandom");
-        if (cls == nullptr) return;
+        if (cls == nullptr) return false;
         jmethodID ctor = env->GetMethodID(cls, "<init>", "()V");
-        if (ctor == nullptr) {
-            env->DeleteLocalRef(cls);
-            return;
-        }
         rng->next_bytes = env->GetMethodID(cls, "nextBytes", "([B)V");
-        jobject instance = env->NewObject(cls, ctor);
+        jobject instance = (ctor != nullptr && rng->next_bytes != nullptr)
+            ? env->NewObject(cls, ctor) : nullptr;
         if (instance != nullptr) {
             rng->secure_random = env->NewGlobalRef(instance);
             env->DeleteLocalRef(instance);
         }
         env->DeleteLocalRef(cls);
     }
-    if (rng->secure_random == nullptr || rng->next_bytes == nullptr || env->ExceptionCheck()) return;
+    if (rng->secure_random == nullptr || rng->next_bytes == nullptr || env->ExceptionCheck()) return false;
 
     jbyteArray bytes = env->NewByteArray(static_cast<jsize>(len));
-    if (bytes == nullptr || env->ExceptionCheck()) return;
+    if (bytes == nullptr) return false;
     env->CallVoidMethod(rng->secure_random, rng->next_bytes, bytes);
-    if (env->ExceptionCheck()) {
-        env->DeleteLocalRef(bytes);
-        return;
+    if (!env->ExceptionCheck()) {
+        env->GetByteArrayRegion(bytes, 0, static_cast<jsize>(len),
+                                reinterpret_cast<jbyte*>(buf));
     }
-    env->GetByteArrayRegion(bytes, 0, static_cast<jsize>(len),
-                            reinterpret_cast<jbyte*>(buf));
     env->DeleteLocalRef(bytes);
+    return !env->ExceptionCheck();
+}
+
+// bc-slip39 random_generator callback. The library cannot stop on a failed
+// fill, so a failure is recorded in the context and nativeGenerate discards
+// everything generated after the call returns.
+void secure_random_fill(uint8_t* buf, size_t len, void* ctx) {
+    if (buf == nullptr || len == 0) return;
+    memzero(buf, len);
+    RngContext* rng = static_cast<RngContext*>(ctx);
+    if (rng->failed || !fill_from_secure_random(rng, buf, len)) {
+        rng->failed = true;
+        memzero(buf, len);
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Exceptions
 // ---------------------------------------------------------------------------
 
-void throw_illegal_arg(JNIEnv* env, const char* message) {
-    jclass cls = env->FindClass("java/lang/IllegalArgumentException");
+void throw_new(JNIEnv* env, const char* class_name, const char* message) {
+    jclass cls = env->FindClass(class_name);
     if (cls != nullptr) {
         env->ThrowNew(cls, message);
         env->DeleteLocalRef(cls);
     }
+}
+
+void throw_illegal_arg(JNIEnv* env, const char* message) {
+    throw_new(env, "java/lang/IllegalArgumentException", message);
 }
 
 const char* error_description(int32_t code) {
@@ -131,6 +155,8 @@ const char* error_description(int32_t code) {
         case ERROR_INVALID_PADDING:           return "invalid padding";
         case ERROR_NOT_ENOUGH_GROUPS:         return "not enough groups";
         case ERROR_INVALID_SHARD_BUFFER:      return "invalid shard buffer";
+        case ERROR_INVALID_ITERATION_EXPONENT: return "unsupported iteration exponent: the shares use a key-stretching setting S4 does not support";
+        case SHAMIR_ERROR_CHECKSUM_FAILURE:   return "share digest mismatch: one or more shares are incorrect";
         default:                              return "unknown SLIP-39 error";
     }
 }
@@ -170,6 +196,7 @@ void throw_slip39(JNIEnv* env, int32_t code) {
 // unknown word (slip39_words_for_strings returns (uint32_t)-1).
 bool words_for_string(const char* s, std::vector<uint16_t>& out) {
     uint16_t buf[64];
+    WipeOnExit bufWipe{buf, sizeof(buf)};
     const uint32_t n = slip39_words_for_strings(s, buf, 64);
     if (n == static_cast<uint32_t>(-1) || n == 0 || n > 64) return false;
     out.assign(buf, buf + n);
@@ -201,6 +228,7 @@ Java_com_s4_crypto_Slip39_nativeGenerate(JNIEnv* env, jclass /*clazz*/,
     }
 
     std::vector<uint8_t> secret(static_cast<size_t>(secretLen));
+    WipeOnExit secretWipe{secret.data(), secret.size()};
     env->GetByteArrayRegion(secretArray, 0, secretLen,
                             reinterpret_cast<jbyte*>(secret.data()));
     if (env->ExceptionCheck()) return nullptr;
@@ -228,30 +256,24 @@ Java_com_s4_crypto_Slip39_nativeGenerate(JNIEnv* env, jclass /*clazz*/,
         METADATA_LENGTH_WORDS + slip39_word_count_for_bytes(secretLen);
     const uint32_t buffer_words = words_per_share * static_cast<uint32_t>(shareCount);
     std::vector<uint16_t> mnemonics(buffer_words);
+    // The share-word buffer is an encoding of the secret.
+    WipeOnExit mnemonicsWipe{mnemonics.data(), mnemonics.size() * sizeof(uint16_t)};
     uint32_t mnemonic_length = 0;
 
-    // The share-word buffer is an encoding of the secret, so wipe it on every
-    // exit path — matching the explicit zeroing of `secret` below.
-    struct MnemonicsWipe {
-        std::vector<uint16_t>* v;
-        ~MnemonicsWipe() {
-            if (v != nullptr && !v->empty()) {
-                memset(v->data(), 0, v->size() * sizeof(uint16_t));
-            }
-        }
-    } mnemonicsWipe{&mnemonics};
-
-    RngContext rng{env, nullptr, nullptr};
+    RngContext rng{env, nullptr, nullptr, false};
 
     const int rv = slip39_generate(
         1, groups_ptr, groups_length, secret.data(), static_cast<uint32_t>(secretLen),
         "", 0, &mnemonic_length, mnemonics.data(), buffer_words, &rng,
         secure_random_fill);
 
-    memset(secret.data(), 0, secret.size());
     if (rng.secure_random != nullptr) env->DeleteGlobalRef(rng.secure_random);
 
-    if (env->ExceptionCheck()) {
+    // Shares made while the random source failed are predictable: never return them.
+    if (rng.failed || env->ExceptionCheck()) {
+        if (!env->ExceptionCheck()) {
+            throw_new(env, "java/lang/IllegalStateException", "secure random source failed");
+        }
         return nullptr;
     }
 
@@ -275,6 +297,7 @@ Java_com_s4_crypto_Slip39_nativeGenerate(JNIEnv* env, jclass /*clazz*/,
             return nullptr;
         }
         jstring str = env->NewStringUTF(words);
+        memzero(words, strlen(words));
         free(words);
         if (str == nullptr) {
             env->DeleteLocalRef(out);
@@ -324,7 +347,7 @@ Java_com_s4_crypto_Slip39_nativeCombine(JNIEnv* env, jclass /*clazz*/,
             if (v != nullptr) {
                 for (auto& words : *v) {
                     if (!words.empty()) {
-                        memset(words.data(), 0, words.size() * sizeof(uint16_t));
+                        memzero(words.data(), words.size() * sizeof(uint16_t));
                     }
                 }
             }
@@ -354,7 +377,7 @@ Java_com_s4_crypto_Slip39_nativeCombine(JNIEnv* env, jclass /*clazz*/,
             wordsPerShare = static_cast<uint32_t>(words.size());
         } else if (words.size() != wordsPerShare) {
             if (!words.empty()) {
-                memset(words.data(), 0, words.size() * sizeof(uint16_t));
+                memzero(words.data(), words.size() * sizeof(uint16_t));
             }
             throw_illegal_arg(env, "all shares must have the same number of words");
             return nullptr;
@@ -364,6 +387,7 @@ Java_com_s4_crypto_Slip39_nativeCombine(JNIEnv* env, jclass /*clazz*/,
     }
 
     std::vector<uint8_t> secret(32);
+    WipeOnExit secretWipe{secret.data(), secret.size()};
     const int rv = slip39_combine(
         wordPtrs.data(), wordsPerShare, static_cast<uint32_t>(count),
         passphrase, nullptr, secret.data(), static_cast<uint32_t>(secret.size()));
@@ -376,8 +400,6 @@ Java_com_s4_crypto_Slip39_nativeCombine(JNIEnv* env, jclass /*clazz*/,
     if (out == nullptr) return nullptr;
     env->SetByteArrayRegion(out, 0, rv,
                             reinterpret_cast<const jbyte*>(secret.data()));
-
-    memset(secret.data(), 0, secret.size());
     return out;
 }
 
@@ -403,6 +425,8 @@ Java_com_s4_crypto_Slip39_nativePbkdf2Sha512(JNIEnv* env, jclass /*clazz*/,
 
     std::vector<uint8_t> pass(static_cast<size_t>(passLen));
     std::vector<uint8_t> salt(static_cast<size_t>(saltLen));
+    WipeOnExit passWipe{pass.data(), pass.size()};
+    WipeOnExit saltWipe{salt.data(), salt.size()};
     env->GetByteArrayRegion(passwordArray, 0, passLen,
                             reinterpret_cast<jbyte*>(pass.data()));
     env->GetByteArrayRegion(saltArray, 0, saltLen,
@@ -410,16 +434,12 @@ Java_com_s4_crypto_Slip39_nativePbkdf2Sha512(JNIEnv* env, jclass /*clazz*/,
     if (env->ExceptionCheck()) return nullptr;
 
     uint8_t key[64];
+    WipeOnExit keyWipe{key, sizeof(key)};
     pbkdf2_hmac_sha512(pass.data(), passLen, salt.data(), saltLen,
                        static_cast<uint32_t>(iterations), key, 64);
-
-    memset(pass.data(), 0, pass.size());
-    memset(salt.data(), 0, salt.size());
 
     jbyteArray out = env->NewByteArray(64);
     if (out == nullptr) return nullptr;
     env->SetByteArrayRegion(out, 0, 64, reinterpret_cast<const jbyte*>(key));
-
-    memset(key, 0, sizeof(key));
     return out;
 }

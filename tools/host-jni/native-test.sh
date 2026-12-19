@@ -6,7 +6,7 @@
 # ASan check that every string passed to strcmp and friends is terminated, even
 # when the comparison stops early.
 #
-# Usage: native-test.sh <output-dir>
+# Usage: native-test.sh <output-dir> [test-name]
 
 set -euo pipefail
 
@@ -28,6 +28,6 @@ clang -O1 -g -std=c99 "${SAN[@]}" \
     "$CPP"/bc-slip39/{encoding,encrypt,mnemonics,rs1024,util}.c \
     "$CPP"/bc-shamir/{shamir,hazmat,interpolate}.c \
     "$CPP"/bc-crypto-base/{sha2,hmac,memzero,pbkdf2}.c \
-    -o "$OUT_DIR/slip39_bounds_test"
+    -lpthread -o "$OUT_DIR/slip39_bounds_test"
 
-ASAN_OPTIONS=detect_stack_use_after_return=0:strict_string_checks=1 "$OUT_DIR/slip39_bounds_test"
+ASAN_OPTIONS=detect_stack_use_after_return=0:strict_string_checks=1 "$OUT_DIR/slip39_bounds_test" "${@:2}"

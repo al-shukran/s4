@@ -56,7 +56,7 @@ Every release:
 ## Code style
 
 - Kotlin, following the existing conventions: Compose + Material 3, `MonoMeta`/`RobotoMono` for data and fingerprints, `s4TextFieldColors()` for fields, `SectionCard`/`ActionButton`/`ErrorBanner` for structure.
-- Keep the JNI boundaries thin: `Slip39.kt`/`Shamir.kt` are facades, `slip39_jni.cpp`/`shamir_jni.cpp` do the native work, and typed exceptions carry native error codes.
+- Keep the JNI boundaries thin: `Slip39.kt` is the facade, `slip39_jni.cpp` does the native work, and typed exceptions carry native error codes.
 - Name things as they are named in the domain (split, restore, share, threshold, fingerprint). No unrelated renames in the same PR.
 
 ## Testing

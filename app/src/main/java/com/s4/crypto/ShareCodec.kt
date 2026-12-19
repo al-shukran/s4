@@ -20,8 +20,8 @@ package com.s4.crypto
  * Encodes/decodes shares in the app's `index:hex` text format and provides hex
  * helpers.
  *
- * Indices are 1-based and stored separately from the share bytes (bc-shamir does
- * not embed the index — see [Shamir]). [decode] is the inverse of
+ * Indices are 1-based and stored separately from the share bytes (raw Shamir
+ * shares do not embed the index). [decode] is the inverse of
  * [encode]; [fromHex] is case-insensitive and ignores whitespace.
  */
 object ShareCodec {
