@@ -35,8 +35,8 @@ int encode_mnemonic(
     uint16_t *destination,
     uint32_t destination_length) {
 
-    // pack the id, exp, group and member data into 4 10-bit words:
-    // [id:1  5][exp:5][g_index:4][g_thresh*:4][g_count*:4][m_idx:4][m_thrsh*:4]s
+    // pack the id, ext, exp, group and member data into 4 10-bit words:
+    // [id:1  5][ext:1][exp:4][g_index:4][g_thresh*:4][g_count*:4][m_idx:4][m_thrsh*:4]s
     // [w0:10][  w1:10][w2:10                      ][w3:10                     ]
 
     // change offset and clip group and member coordinate data
@@ -46,12 +46,12 @@ int encode_mnemonic(
     uint16_t mt = (shard->member_threshold -1) & 15;
 
     destination[0] = (shard->identifier >> 5) & 1023;
-    destination[1] = ((shard->identifier << 5) | shard->iteration_exponent) & 1023;
+    destination[1] = ((shard->identifier << 5) | ((shard->extendable & 1) << 4) | (shard->iteration_exponent & 15)) & 1023;
     destination[2] = ((shard->group_index << 6) | (gt << 2) | (gc >> 2)) & 1023;
     destination[3] = ((gc << 8) | (mi << 4) | (mt)) & 1023;
 
     uint32_t words = slip39_words_for_data(shard->value, shard->value_length, destination+4, destination_length - METADATA_LENGTH_WORDS);
-    rs1024_create_checksum(destination, words + METADATA_LENGTH_WORDS);
+    rs1024_create_checksum(destination, words + METADATA_LENGTH_WORDS, shard->extendable);
 
     return words+METADATA_LENGTH_WORDS;
  }
@@ -67,7 +67,9 @@ int decode_mnemonic(
         return ERROR_NOT_ENOUGH_MNEMONIC_WORDS;
     }
 
-    if( !rs1024_verify_checksum(mnemonic, mnemonic_length) ) {
+    // The extendable backup flag selects the checksum customization string.
+    uint8_t extendable = (mnemonic[1] >> 4) & 1;
+    if( !rs1024_verify_checksum(mnemonic, mnemonic_length, extendable) ) {
         return ERROR_INVALID_MNEMONIC_CHECKSUM;
     }
 
@@ -79,10 +81,8 @@ int decode_mnemonic(
     }
 
     shard->identifier = mnemonic[0] << 5 | mnemonic[1] >> 5;
-    shard->iteration_exponent = mnemonic[1] & 31;
-    if(shard->iteration_exponent > MAX_ITERATION_EXPONENT) {
-        return ERROR_INVALID_ITERATION_EXPONENT;
-    }
+    shard->extendable = extendable;
+    shard->iteration_exponent = mnemonic[1] & 15;
     shard->group_index = mnemonic[2] >> 6;
     shard->group_threshold = group_threshold;
     shard->group_count = group_count;
@@ -185,7 +185,8 @@ int generate_shards(
 
     uint8_t encrypted_master_secret[master_secret_length];
 
-    slip39_encrypt(master_secret,master_secret_length,passphrase,iteration_exponent,identifier, encrypted_master_secret);
+    // S4 writes classic (non-extendable) shares.
+    slip39_encrypt(master_secret,master_secret_length,passphrase,iteration_exponent,identifier, 0, encrypted_master_secret);
 
     uint8_t group_shares[master_secret_length * groups_length];
 
@@ -205,6 +206,7 @@ int generate_shards(
             shard = &shards[shard_count];
 
             shard->identifier = identifier;
+            shard->extendable = 0;
             shard->iteration_exponent = iteration_exponent;
             shard->group_threshold = group_threshold;
             shard->group_count = groups_length;
@@ -366,6 +368,7 @@ int combine_shards_internal(
 ) {
     int error = 0;
     uint16_t identifier = 0;
+    uint8_t extendable = 0;
     uint8_t iteration_exponent = 0;
     uint8_t group_threshold = 0;
     uint8_t group_count = 0;
@@ -387,6 +390,7 @@ int combine_shards_internal(
         if( i == 0) {
             // on the first one, establish expected values for common metadata
             identifier = shard->identifier;
+            extendable = shard->extendable;
             iteration_exponent = shard->iteration_exponent;
             group_count = shard->group_count;
             group_threshold = shard->group_threshold;
@@ -394,6 +398,7 @@ int combine_shards_internal(
         } else {
             // on subsequent shards, check that common metadata matches
             if( shard->identifier != identifier ||
+                shard->extendable != extendable ||
                 shard->iteration_exponent != iteration_exponent ||
                 shard->group_threshold != group_threshold ||
                 shard->group_count != group_count ||
@@ -477,7 +482,7 @@ int combine_shards_internal(
 
     // decrypt copy the result to the beinning of the buffer supplied
     if(!error) {
-        slip39_decrypt(master, secret_length, passphrase, iteration_exponent, identifier, buffer);
+        slip39_decrypt(master, secret_length, passphrase, iteration_exponent, identifier, extendable, buffer);
     }
 
     // clean up stack
@@ -545,7 +550,7 @@ void encrypt_shard(
     const char *passphrase
 ) {
     uint8_t temp[shard->value_length];
-    slip39_encrypt(shard->value, shard->value_length, passphrase, shard->iteration_exponent, shard->identifier, temp);
+    slip39_encrypt(shard->value, shard->value_length, passphrase, shard->iteration_exponent, shard->identifier, shard->extendable, temp);
     memcpy(shard->value, temp, shard->value_length);
     memzero(temp, sizeof(temp));
 }
@@ -555,7 +560,7 @@ void decrypt_shard(
     const char *passphrase
 ) {
     uint8_t temp[shard->value_length];
-    slip39_decrypt(shard->value, shard->value_length, passphrase, shard->iteration_exponent, shard->identifier, temp);
+    slip39_decrypt(shard->value, shard->value_length, passphrase, shard->iteration_exponent, shard->identifier, shard->extendable, temp);
     memcpy(shard->value, temp, shard->value_length);
     memzero(temp, sizeof(temp));
 }
