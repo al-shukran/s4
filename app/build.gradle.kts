@@ -36,6 +36,7 @@ tasks.register<Exec>("hostNativeTest") {
     inputs.dir("src/main/cpp")
     inputs.dir("src/test/cpp")
     inputs.file(rootProject.file("tools/host-jni/native-test.sh"))
+    inputs.file(rootProject.file("tools/host-jni/jni-includes.sh"))
     outputs.dir(hostNativeTestDir)
 }
 

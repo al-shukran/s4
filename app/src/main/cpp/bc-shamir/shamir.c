@@ -33,6 +33,7 @@ uint8_t * create_digest(
     for(uint8_t j=0; j<4; ++j) {
         result[j] = buf[j];
     }
+    memzero(buf, sizeof(buf));
 
     return result;
 }

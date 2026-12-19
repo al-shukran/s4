@@ -199,6 +199,15 @@ class Slip39Test {
     }
 
     @Test
+    fun describe_namesExponentAndDigestErrors() {
+        assertEquals(
+            "unsupported iteration exponent: the shares use a key-stretching setting S4 does not support",
+            Slip39Exception.describe(-17),
+        )
+        assertEquals("share digest mismatch: one or more shares are incorrect", Slip39Exception.describe(-104))
+    }
+
+    @Test
     fun split_rejectsOddSecretLength() {
         assertThrows(IllegalArgumentException::class.java) {
             Slip39.split(SplitParams(3, 5), ByteArray(17))

@@ -99,6 +99,7 @@ void pbkdf2_hmac_sha256(const uint8_t *pass, int passlen, const uint8_t *salt,
     } else {
       memcpy(key + key_offset, digest, last_block_size);
     }
+    memzero(digest, sizeof(digest));
   }
 }
 
@@ -175,5 +176,6 @@ void pbkdf2_hmac_sha512(const uint8_t *pass, int passlen, const uint8_t *salt,
     } else {
       memcpy(key + key_offset, digest, last_block_size);
     }
+    memzero(digest, sizeof(digest));
   }
 }

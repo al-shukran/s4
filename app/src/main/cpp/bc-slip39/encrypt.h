@@ -12,10 +12,11 @@
 
 #define BASE_ITERATION_COUNT 2500
 #define ROUND_COUNT 4
-// Highest iteration exponent accepted. S4 writes 0 and other tools default to
-// 0 or 1; each step doubles the PBKDF2 work (4 * 2500 << e iterations), so 10
-// keeps restore within seconds on a phone and the count within 32 bits.
-#define MAX_ITERATION_EXPONENT 10
+// Highest iteration exponent of the SLIP-39 format (a 4-bit field). S4 writes
+// 0 and other tools default to 0 or 1; each step doubles the PBKDF2 work
+// (4 * 2500 << e iterations), so large exponents take minutes on a phone. The
+// count stays within 32 bits.
+#define MAX_ITERATION_EXPONENT 15
 
 /**
  * this is the round function described in the slip39 spec for the Fiestel network
