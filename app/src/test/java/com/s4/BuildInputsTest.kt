@@ -67,6 +67,27 @@ class BuildInputsTest {
         assertTrue("checksums must be recorded", text.contains("<sha256 value="))
     }
 
+    /** A stub aapt stands in for the APK: the check must see every way to request a permission. */
+    @Test
+    fun releaseCheckRejectsEveryKindOfPermissionRequest() {
+        // Under build/: the system temp directory may not allow running the stub.
+        val tools = java.nio.file.Files.createTempDirectory(File(root, "build").apply { mkdirs() }.toPath(), "build-tools").toFile()
+        try {
+            for (line in listOf("uses-permission:", "uses-permission-sdk-23:", "optional-permission:")) {
+                File(tools, "aapt").apply {
+                    writeText("#!/bin/sh\necho \"$line name='android.permission.INTERNET'\"\n")
+                    setExecutable(true)
+                }
+                val process = ProcessBuilder("bash", File(root, "tools/release/verify-release.sh").path, "app.apk", tools.path)
+                    .redirectErrorStream(true).start()
+                val output = process.inputStream.bufferedReader().readText()
+                assertTrue("$line must fail the check:\n$output", "unexpected permission android.permission.INTERNET" in output)
+            }
+        } finally {
+            tools.deleteRecursively()
+        }
+    }
+
     @Test
     fun releaseApkNamesItsCommitAndKey() {
         val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()

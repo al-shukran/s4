@@ -18,6 +18,7 @@ package com.s4.data.crypto
 
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.s4.data.repository.KeyMigration
@@ -67,6 +68,16 @@ class KeystoreBindingInstrumentedTest {
     private fun keyInfo(alias: String, algorithm: String): KeyInfo {
         val key = (keyStore.getEntry(alias, null) as KeyStore.SecretKeyEntry).secretKey as SecretKey
         return SecretKeyFactory.getInstance(algorithm, "AndroidKeyStore").getKeySpec(key, KeyInfo::class.java) as KeyInfo
+    }
+
+    /** Checks the specs the keys are generated from, which every Android 9+ reports. */
+    @Test
+    fun newKeySpecsNeedAnUnlockedPhone() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+        for (crypto in listOf(KeystoreManager.forPin(), KeystoreManager.forSessions())) {
+            assertTrue(crypto.masterKeySpec("spec").isUnlockedDeviceRequired)
+            assertTrue(crypto.hmacKeySpec("spec").isUnlockedDeviceRequired)
+        }
     }
 
     @Test

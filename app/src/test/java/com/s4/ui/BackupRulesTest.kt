@@ -28,7 +28,10 @@ class BackupRulesTest {
     private val xmlDir: File =
         listOf(File("src/main/res/xml"), File("app/src/main/res/xml")).first { it.isDirectory }
 
-    private val allDomains = setOf("root", "file", "database", "sharedpref", "external")
+    private val allDomains = setOf(
+        "root", "file", "database", "sharedpref", "external",
+        "device_root", "device_file", "device_database", "device_sharedpref",
+    )
 
     private fun excludedDomains(section: Element): Set<String> {
         val excludes = section.getElementsByTagName("exclude")

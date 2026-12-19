@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import android.os.SystemClock
 
 /**
  * Copies seed material (shares, a guide with the entropy) to the clipboard
@@ -35,7 +36,9 @@ object SecretClipboard {
     /** ClipDescription.EXTRA_IS_SENSITIVE (API 33); older versions ignore it. */
     internal const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
-    private val handler = Handler(Looper.getMainLooper())
+    private const val CHECK_EVERY_MS = 1_000L
+
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
     private val clearToken = Any()
 
     fun copy(context: Context, label: String, text: String) {
@@ -45,8 +48,25 @@ object SecretClipboard {
         }
         clipboard.setPrimaryClip(clip)
         handler.removeCallbacksAndMessages(clearToken)
-        handler.postAtTime({ clear(clipboard, label) }, clearToken, android.os.SystemClock.uptimeMillis() + CLEAR_AFTER_MS)
+        clearAt(clipboard, label, SystemClock.elapsedRealtime() + CLEAR_AFTER_MS)
     }
+
+    /**
+     * Handler delays stop while the phone sleeps, so the deadline is on
+     * elapsedRealtime and checked every second: an overdue clip is cleared
+     * within a second of the phone waking.
+     */
+    private fun clearAt(clipboard: ClipboardManager, label: String, deadline: Long) {
+        handler.postAtTime(
+            {
+                if (SystemClock.elapsedRealtime() >= deadline) clear(clipboard, label) else clearAt(clipboard, label, deadline)
+            },
+            clearToken,
+            SystemClock.uptimeMillis() + nextCheckDelayMs(deadline, SystemClock.elapsedRealtime()),
+        )
+    }
+
+    internal fun nextCheckDelayMs(deadline: Long, now: Long): Long = (deadline - now).coerceIn(0L, CHECK_EVERY_MS)
 
     /**
      * Clears the clipboard unless it now holds something else. In the

@@ -261,6 +261,7 @@ fun SplitScreen(
                     onDismissRequest = { showResumeDialog = false },
                     title = { Text(stringResource(R.string.resume_dialog_title)) },
                     text = {
+                        ShieldDialogWindow()
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = resumeCode,

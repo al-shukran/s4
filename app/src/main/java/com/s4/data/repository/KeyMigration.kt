@@ -28,15 +28,25 @@ import com.s4.data.crypto.PrefsCrypto
 internal object KeyMigration {
 
     /**
-     * Runs once, while the app is in front (the phone is unlocked). The old
+     * Runs at app start and from the scrub receivers, only while the phone
+     * is unlocked. The old
      * keys are deleted only after both files moved; otherwise the next start
      * tries again.
      */
     fun migrateLegacyKeys(context: Context) {
         val legacy = runCatching { KeystoreManager.legacyOrNull() }.getOrNull() ?: return
-        val moved = reprotect(PinRepository.prefs(context), legacy, KeystoreManager.forPin()) &&
-            reprotect(SessionRepository.prefs(context), legacy, KeystoreManager.forSessions())
-        if (moved) legacy.deleteKeys()
+        migrate(
+            legacy,
+            listOf(
+                PinRepository.prefs(context) to KeystoreManager.forPin(),
+                SessionRepository.prefs(context) to KeystoreManager.forSessions(),
+            ),
+        )
+    }
+
+    /** Moves every file to its own keys; deletes [legacy] only when all moved. */
+    fun migrate(legacy: PrefsCrypto, files: List<Pair<SharedPreferences, PrefsCrypto>>) {
+        if (files.all { (prefs, current) -> reprotect(prefs, legacy, current) }) legacy.deleteKeys()
     }
 
     /**

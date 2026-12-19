@@ -81,12 +81,8 @@ class KeystoreManager(
         }
     }
 
-    private fun generateMasterKey(alias: String) {
-        val keyGenerator = KeyGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_AES,
-            ANDROID_KEYSTORE,
-        )
-        val parameterSpec = KeyGenParameterSpec.Builder(
+    internal fun masterKeySpec(alias: String): KeyGenParameterSpec =
+        KeyGenParameterSpec.Builder(
             alias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
@@ -96,7 +92,21 @@ class KeystoreManager(
             .bindToUnlockedDevice()
             .build()
 
-        keyGenerator.init(parameterSpec)
+    internal fun hmacKeySpec(alias: String): KeyGenParameterSpec =
+        KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_SIGN,
+        )
+            .setKeySize(256)
+            .bindToUnlockedDevice()
+            .build()
+
+    private fun generateMasterKey(alias: String) {
+        val keyGenerator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES,
+            ANDROID_KEYSTORE,
+        )
+        keyGenerator.init(masterKeySpec(alias))
         keyGenerator.generateKey()
     }
 
@@ -105,15 +115,7 @@ class KeystoreManager(
             KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
             ANDROID_KEYSTORE,
         )
-        val parameterSpec = KeyGenParameterSpec.Builder(
-            alias,
-            KeyProperties.PURPOSE_SIGN,
-        )
-            .setKeySize(256)
-            .bindToUnlockedDevice()
-            .build()
-
-        keyGenerator.init(parameterSpec)
+        keyGenerator.init(hmacKeySpec(alias))
         keyGenerator.generateKey()
     }
 

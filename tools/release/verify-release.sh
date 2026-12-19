@@ -24,7 +24,8 @@ ALLOWED_PERMISSIONS=(
 fail() { echo "verify-release: FAIL: $*" >&2; exit 1; }
 
 echo "== permissions =="
-permissions="$("$BUILD_TOOLS/aapt" dump permissions "$APK" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p")"
+permissions="$("$BUILD_TOOLS/aapt" dump permissions "$APK" \
+    | sed -nE "s/^(uses|optional)-permission(-sdk-[0-9a-z]+)?: name='([^']*)'.*/\3/p")"
 echo "$permissions"
 while IFS= read -r p; do
     [[ -z "$p" ]] && continue

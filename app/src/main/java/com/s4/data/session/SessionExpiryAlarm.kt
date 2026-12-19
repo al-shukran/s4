@@ -20,6 +20,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 
 /**
  * Schedules a best-effort one-shot alarm that wakes [SessionExpiryReceiver]
@@ -42,9 +43,27 @@ class SessionExpiryAlarm(private val context: Context) {
         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, expiresAtMillis, pendingIntent(code))
     }
 
+    /**
+     * Arms another try after a scrub found the phone locked. It does not wake
+     * the phone; the receiver arms it again until a try finds it unlocked.
+     */
+    fun retryLater() {
+        val intent = Intent(context, SessionExpiryReceiver::class.java).setAction(ACTION_RETRY)
+        alarmManager.set(
+            AlarmManager.ELAPSED_REALTIME,
+            SystemClock.elapsedRealtime() + RETRY_AFTER_MS,
+            PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+        )
+    }
+
     /** Disarms a pending scrub for [code] (e.g. on "Done stamping"). */
     fun cancel(code: String) {
         alarmManager.cancel(pendingIntent(code))
+    }
+
+    private companion object {
+        const val ACTION_RETRY = "com.s4.action.RETRY_SCRUB"
+        const val RETRY_AFTER_MS = 15 * 60_000L
     }
 
     private fun pendingIntent(code: String): PendingIntent {

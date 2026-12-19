@@ -150,7 +150,27 @@ class SourceGuardsTest {
         assertTrue("expired sessions are erased at unlock", main.contains("sessionRepository.sweepExpired()"))
         for (receiver in listOf("SessionExpiryReceiver.kt", "SessionBootReceiver.kt")) {
             val text = File(mainSources, "com/s4/data/session/$receiver").readText()
-            assertTrue("$receiver must skip while the phone is locked", text.contains("isPhoneLocked(context)) return"))
+            assertTrue("$receiver must go through SessionScrub", text.contains("SessionScrub.run(context)"))
         }
+    }
+
+    /** The clipboard deadline must count the time the phone sleeps. */
+    @Test
+    fun clipboardDeadlineCountsSleep() {
+        val text = File(mainSources, "com/s4/ui/SecretClipboard.kt").readText()
+        assertTrue(text.contains("SystemClock.elapsedRealtime() + CLEAR_AFTER_MS"))
+    }
+
+    /** #14: a dialog is its own window, so each one with a text field shields itself. */
+    @Test
+    fun dialogsWithTextFieldsShieldTheirWindow() {
+        val offenders = mainSources.walkTopDown().filter { it.extension == "kt" }
+            .flatMap { file ->
+                calls(file.readText(), "AlertDialog")
+                    .filter { "TextField(" in it && "ShieldDialogWindow()" !in it }
+                    .map { file.name }
+            }
+            .toList()
+        assertTrue("Call ShieldDialogWindow() in the dialogs of: $offenders", offenders.isEmpty())
     }
 }

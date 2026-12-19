@@ -102,6 +102,9 @@ class SessionRepository(
         return store.resetKeys()
     }
 
+    /** True when a session record is on disk; needs no key. */
+    fun hasStoredSessions(): Boolean = store.storedCodes().isNotEmpty()
+
     /** Physically deletes every session past its expiry. */
     fun sweepExpired() = store.sweepExpired()
 

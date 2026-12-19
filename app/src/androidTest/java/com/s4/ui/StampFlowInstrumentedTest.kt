@@ -303,6 +303,9 @@ class StampFlowInstrumentedTest {
         // #15: a saved session holds every share, so Open asks for the PIN first.
         waitForText("Confirm your PIN")
         composeRule.onNodeWithText("Share 1").assertDoesNotExist()
+        // #14: the dialog is its own window; autofill must not see it either.
+        val dialogField = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode().root as ViewRootForTest
+        composeRule.runOnUiThread { assertFalse(dialogField.view.isImportantForAutofill) }
         enterPinInDialog()
         waitForText("Seed shares", substring = true)
         composeRule.onNodeWithText("Share 1").assertExists()

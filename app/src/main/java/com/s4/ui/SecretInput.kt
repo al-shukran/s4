@@ -21,8 +21,10 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.text.input.KeyboardType
 
@@ -72,4 +74,14 @@ fun shieldSecretContent(root: View) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         root.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
     }
+}
+
+/**
+ * A dialog is its own window, which [shieldSecretContent] on the activity does
+ * not cover: call this inside every dialog that has a text field.
+ */
+@Composable
+fun ShieldDialogWindow() {
+    val view = LocalView.current
+    SideEffect { shieldSecretContent(view.rootView) }
 }

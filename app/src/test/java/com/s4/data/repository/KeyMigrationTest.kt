@@ -88,4 +88,34 @@ class KeyMigrationTest {
 
         assertEquals(before, prefs.all.toMap())
     }
+
+    /** A crypto that records whether its keys were deleted. */
+    private class Deletable(private val inner: PrefsCrypto) : PrefsCrypto by inner {
+        var deleted = false
+        override fun deleteKeys(): Boolean {
+            deleted = true
+            return true
+        }
+    }
+
+    @Test
+    fun theOldKeysAreDeletedOnlyAfterEveryFileMoved() {
+        val sessions = InMemorySharedPreferences()
+        val old = Deletable(legacy)
+        ProtectedPrefsStore(prefs, old).protectedPutString("k", "pin")
+        ProtectedPrefsStore(sessions, old).protectedPutString("k", "session")
+        val sessionKeys = JvmPrefsCrypto("sessions")
+        val failing = object : PrefsCrypto by sessionKeys {
+            override fun encrypt(data: ByteArray, aad: ByteArray): Pair<ByteArray, ByteArray> =
+                throw IllegalStateException("keystore failed")
+        }
+
+        KeyMigration.migrate(old, listOf(prefs to current, sessions to failing))
+        assertFalse("the sessions are still under the old keys", old.deleted)
+
+        KeyMigration.migrate(old, listOf(prefs to current, sessions to sessionKeys))
+        assertTrue(old.deleted)
+        assertEquals("pin", ProtectedPrefsStore(prefs, current).readProtectedValueOrNull("k"))
+        assertEquals("session", ProtectedPrefsStore(sessions, sessionKeys).readProtectedValueOrNull("k"))
+    }
 }
