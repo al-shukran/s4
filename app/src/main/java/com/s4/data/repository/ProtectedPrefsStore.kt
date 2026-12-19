@@ -25,7 +25,7 @@ import java.util.Base64
 internal class ProtectedPrefsStore(
     private val prefs: SharedPreferences,
     crypto: PrefsCrypto? = null,
-    private val cryptoFactory: () -> PrefsCrypto? = { runCatching { KeystoreManager() }.getOrNull() },
+    private val cryptoFactory: () -> PrefsCrypto? = { runCatching { KeystoreManager.forPin() }.getOrNull() },
 ) {
     companion object {
         const val ENC_PREFIX = "enc:"
@@ -58,6 +58,9 @@ internal class ProtectedPrefsStore(
     }
 
     fun consumeTamperFlag(): Boolean = consumeProcessTamperFlag()
+
+    /** Deletes the keys behind this store; false when they remain or there are none. */
+    fun deleteKeys(): Boolean = keystore?.deleteKeys() ?: false
 
     fun rawToString(value: Any?): String? = when (value) {
         is String -> value

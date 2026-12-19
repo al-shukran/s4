@@ -28,12 +28,13 @@ class PinRepository(
     crypto: PrefsCrypto? = null,
     elapsedRealtimeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
-    constructor(context: Context) : this(
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
-    )
+    constructor(context: Context) : this(prefs(context))
 
     companion object {
         private const val PREFS_NAME = "s4_secure_prefs"
+
+        internal fun prefs(context: Context): SharedPreferences =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
     private val store = ProtectedPrefsStore(prefs, crypto)

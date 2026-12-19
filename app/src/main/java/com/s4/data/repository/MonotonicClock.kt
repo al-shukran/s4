@@ -90,6 +90,20 @@ internal class MonotonicClock(
         return true
     }
 
+    /**
+     * Moves the clock back to [floorProvider] and persists it. Only for a
+     * caller that has erased everything the clock was timing.
+     */
+    @Synchronized
+    fun restart(): Boolean {
+        val elapsed = elapsedRealtimeProvider()
+        anchor = floorProvider()
+        anchorElapsed = elapsed
+        cachedBlob = null
+        cachedAnchor = null
+        return store.protectedPutString(key, "$anchor:$elapsed")
+    }
+
     private fun effectiveBase(elapsed: Long): Pair<Long, Long> {
         var effAnchor = anchor
         var effElapsed = anchorElapsed

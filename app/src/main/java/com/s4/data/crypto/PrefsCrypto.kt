@@ -23,4 +23,7 @@ interface PrefsCrypto {
     fun encrypt(data: ByteArray, aad: ByteArray): Pair<ByteArray, ByteArray>
     fun decrypt(ciphertext: ByteArray, iv: ByteArray, aad: ByteArray): ByteArray
     fun hmac(data: ByteArray): ByteArray
+
+    /** Deletes the keys, so nothing they protected can be read again; false when they remain. */
+    fun deleteKeys(): Boolean = false
 }

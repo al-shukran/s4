@@ -38,12 +38,12 @@ import com.s4.model.StampingSession
  * persists nothing.
  *
  * Expiry is measured on [nowProvider], by default a [MonotonicClock] floored
- * at the wall clock: it follows the wall clock forward but never back, so
- * setting the device clock back cannot extend a session while the device runs.
- * Time the device spends off is counted only as far as the wall clock shows
- * it, so with the wall clock set back, a reboot loses that time. An edited clock
- * anchor fails closed: every session reads as expired, then the clock is
- * re-anchored.
+ * at the wall clock: it follows the wall clock forward but never back. Time the
+ * device spends off is known only from the wall clock, so a wall clock that
+ * reads earlier than the expiry clock (set back, while running or before a
+ * reboot) erases every session, and the clock restarts from the wall clock
+ * (#35). A session stamped later than the clock now reads is erased too. An
+ * edited clock anchor fails closed the same way.
  */
 internal class SessionStore(
     private val prefs: SharedPreferences,
@@ -62,6 +62,13 @@ internal class SessionStore(
         private const val KEY_CLOCK = "stamp_clock"
         private const val CLOCK_PERSIST_INTERVAL_MS = 60_000L
 
+        /**
+         * How far the wall clock may read behind the expiry clock before the
+         * clock counts as set back. The two tick together; this only absorbs
+         * small time corrections.
+         */
+        const val CLOCK_ROLLBACK_TOLERANCE_MS = 5 * 60_000L
+
         /** Returned by a time source whose stored anchor failed its integrity check. */
         const val CLOCK_UNTRUSTED = Long.MAX_VALUE
 
@@ -77,6 +84,13 @@ internal class SessionStore(
                 val now = clock.now()
                 if (clock.consumeTampered()) {
                     clock.persistNow() // re-anchor so later sessions can live
+                    lastPersisted = null
+                    CLOCK_UNTRUSTED
+                } else if (wallClock() < now - CLOCK_ROLLBACK_TOLERANCE_MS) {
+                    // The wall clock was set back, so time spent off cannot be
+                    // counted: every session is erased, and the clock may then
+                    // follow the wall clock back.
+                    clock.restart()
                     lastPersisted = null
                     CLOCK_UNTRUSTED
                 } else {
@@ -112,6 +126,16 @@ internal class SessionStore(
     fun wipeAll(): Boolean {
         val keys = storedCodes().map(::sessionKey) + KEY_REGISTRY
         return store.removeProtected(*keys.toTypedArray()) && storedCodes().isEmpty()
+    }
+
+    /**
+     * Erases every session, the registry and the expiry clock in one commit,
+     * then deletes the session keys. Returns true only when no session record
+     * remains and the keys are gone.
+     */
+    fun resetKeys(): Boolean {
+        val keys = storedCodes().map(::sessionKey) + KEY_REGISTRY + KEY_CLOCK
+        return store.removeProtected(*keys.toTypedArray()) && storedCodes().isEmpty() && store.deleteKeys()
     }
 
     /** Saves [session] under a fresh code and returns it, or null on failure. */
@@ -206,8 +230,11 @@ internal class SessionStore(
             .map { it.removePrefix(KEY_PREFIX) }
             .filter { SessionCodeGenerator.isValidCode(it) }
 
-    private fun isExpired(session: StampingSession): Boolean =
-        session.createdAt <= 0L || currentTime() - session.createdAt > expireAfterMillis
+    private fun isExpired(session: StampingSession): Boolean {
+        if (session.createdAt <= 0L) return true
+        val age = currentTime() - session.createdAt
+        return age > expireAfterMillis || age < -CLOCK_ROLLBACK_TOLERANCE_MS
+    }
 
     private fun availableCode(): String? {
         repeat(MAX_COLLISION_TRIES) {

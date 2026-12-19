@@ -18,14 +18,16 @@ package com.s4.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.s4.data.crypto.KeystoreManager
+import com.s4.data.crypto.PrefsCrypto
 import com.s4.data.session.SessionExpiryAlarm
 import com.s4.data.session.SessionStore
 import com.s4.model.StampingSession
 
 /**
  * Facade over the persisted metal-stamping sessions. Sessions are kept in their
- * own SharedPreferences file, encrypted under the Android Keystore (same
- * crypto as the PIN verifier), addressed by a short paper-written code, and
+ * own SharedPreferences file, encrypted under their own Android Keystore
+ * keys, addressed by a short paper-written code, and
  * expire after [EXPIRE_AFTER_MILLIS].
  *
  * Expiry is two-layered: the store's lazy expiry makes an expired session
@@ -36,20 +38,25 @@ import com.s4.model.StampingSession
 class SessionRepository(
     private val prefs: SharedPreferences,
     private val expiryAlarm: SessionExpiryAlarm? = null,
+    crypto: PrefsCrypto? = null,
 ) {
-    constructor(context: Context) : this(
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
-        SessionExpiryAlarm(context),
-    )
+    constructor(context: Context) : this(prefs(context), SessionExpiryAlarm(context))
 
     companion object {
         private const val PREFS_NAME = "s4_stamp_prefs"
+
+        internal fun prefs(context: Context): SharedPreferences =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
         /** One week — a saved session is never stored on disk for longer. */
         const val EXPIRE_AFTER_MILLIS = SessionStore.EXPIRE_AFTER_MILLIS
     }
 
-    private val store = SessionStore(prefs, ProtectedPrefsStore(prefs))
+    // Sessions have their own keys, deleted on a PIN reset (see resetForNewPin).
+    private val store = SessionStore(
+        prefs,
+        ProtectedPrefsStore(prefs, crypto, cryptoFactory = { runCatching { KeystoreManager.forSessions() }.getOrNull() }),
+    )
 
     /**
      * Saves [session] under a fresh code and returns it, or null on failure.
@@ -84,14 +91,15 @@ class SessionRepository(
     fun codes(): List<String> = store.codes()
 
     /**
-     * Erases every saved session and disarms its alarm. Returns true only
-     * when none remains. Run before a PIN is set without the old PIN being
-     * verified: sessions saved under the old PIN must not become readable
-     * under the new one.
+     * Run before a PIN is set without the old PIN being verified: erases every
+     * session and the expiry clock, then deletes the session keys, so a
+     * session blob copied off and put back later can never be read
+     * (GHSA-3q5x-qqr4-5g5h). The PIN lockout state is not touched. Returns
+     * true only when no session remains and the keys are gone.
      */
-    fun wipeAll(): Boolean {
+    fun resetForNewPin(): Boolean {
         expiryAlarm?.let { alarm -> store.storedCodes().forEach(alarm::cancel) }
-        return store.wipeAll()
+        return store.resetKeys()
     }
 
     /** Physically deletes every session past its expiry. */

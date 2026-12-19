@@ -16,6 +16,7 @@
 
 package com.s4.data.session
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -32,6 +33,14 @@ import com.s4.data.repository.SessionRepository
 class SessionExpiryReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        // While the phone is locked the session keys cannot be used (#28);
+        // the app erases expired sessions at the next unlock instead.
+        if (isPhoneLocked(context)) return
         SessionRepository(context).sweepExpired()
+    }
+
+    internal companion object {
+        fun isPhoneLocked(context: Context): Boolean =
+            context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
     }
 }

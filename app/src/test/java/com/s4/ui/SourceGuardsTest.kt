@@ -130,4 +130,27 @@ class SourceGuardsTest {
             .toList()
         assertTrue("Copy through SecretClipboard.copy:\n" + offenders.joinToString("\n"), offenders.isEmpty())
     }
+
+    /** #28: every Keystore key S4 generates needs an unlocked phone. */
+    @Test
+    fun everyGeneratedKeyIsBoundToAnUnlockedPhone() {
+        val keystore = File(mainSources, "com/s4/data/crypto/KeystoreManager.kt").readText()
+        val specs = keystore.split("KeyGenParameterSpec.Builder(").drop(1).map { it.substringBefore(".build()") }
+        assertTrue("found ${specs.size} key specs", specs.size >= 2)
+        assertTrue("every key spec must call bindToUnlockedDevice()", specs.all { it.contains(".bindToUnlockedDevice()") })
+        assertTrue(keystore.contains("setUnlockedDeviceRequired(true)"))
+    }
+
+    /** #28, GHSA-3q5x-qqr4-5g5h: the app wiring that the JVM tests cannot run. */
+    @Test
+    fun appWiringResetsSessionKeysAndSweepsAtUnlock() {
+        val main = File(mainSources, "com/s4/MainActivity.kt").readText()
+        assertTrue("a PIN reset deletes the session keys", main.contains("eraseSessions = sessionRepository::resetForNewPin"))
+        assertTrue("old keys are migrated at start", main.contains("KeyMigration.migrateLegacyKeys("))
+        assertTrue("expired sessions are erased at unlock", main.contains("sessionRepository.sweepExpired()"))
+        for (receiver in listOf("SessionExpiryReceiver.kt", "SessionBootReceiver.kt")) {
+            val text = File(mainSources, "com/s4/data/session/$receiver").readText()
+            assertTrue("$receiver must skip while the phone is locked", text.contains("isPhoneLocked(context)) return"))
+        }
+    }
 }

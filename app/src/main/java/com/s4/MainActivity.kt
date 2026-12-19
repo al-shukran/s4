@@ -45,6 +45,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.s4.data.repository.KeyMigration
 import com.s4.data.repository.PinRepository
 import com.s4.data.repository.SessionRepository
 import com.s4.navigation.Routes
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
         )
         shieldSecretContent(window.decorView)
+        KeyMigration.migrateLegacyKeys(applicationContext)
         enableEdgeToEdge()
         setContent {
             S4Theme {
@@ -119,8 +121,15 @@ fun S4App() {
     if (!isUnlocked) {
         AuthPinScreen(
             repository = pinRepository,
-            onAuthenticated = { isUnlocked = true },
-            eraseSessions = sessionRepository::wipeAll,
+            onAuthenticated = {
+                isUnlocked = true
+                // The session keys work only while the phone is unlocked (#28),
+                // so an expiry alarm that fired while it was locked did nothing:
+                // erase what expired since, and re-arm the alarms.
+                sessionRepository.sweepExpired()
+                sessionRepository.rescheduleAll()
+            },
+            eraseSessions = sessionRepository::resetForNewPin,
         )
         return
     }
