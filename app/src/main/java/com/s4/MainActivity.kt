@@ -105,19 +105,23 @@ fun S4App() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Created above the lock gate so the back stack survives a re-lock: after
+    // unlocking, the user returns to the screen they were on (for example the
+    // split results, which must never be regenerated mid-copy).
+    val navController = rememberNavController()
+
     if (!isUnlocked) {
         AuthPinScreen(
             repository = pinRepository,
             onAuthenticated = { isUnlocked = true },
+            eraseSessions = sessionRepository::wipeAll,
         )
         return
     }
 
-    val navController = rememberNavController()
     val splitViewModel: SplitViewModel = viewModel()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val selectedSplit = currentRoute == Routes.SPLIT || currentRoute == Routes.SPLIT_RESULT
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -127,7 +131,7 @@ fun S4App() {
             // Hide bottom bar on settings / pin management screens
             if (currentRoute != Routes.SETTINGS && currentRoute != Routes.PIN_MANAGE) {
                 S4BottomNavigationBar(
-                    selectedSplit = selectedSplit,
+                    selectedTab = Routes.selectedTab(currentRoute),
                     onSelect = { route -> navController.navigateTo(route) },
                 )
             }
@@ -179,13 +183,10 @@ fun S4App() {
                 SettingsScreen(
                     pinRepository = pinRepository,
                     sessionRepository = sessionRepository,
-                    onOpenSession = { code ->
-                        val loaded = sessionRepository.load(code)
-                        if (loaded != null) {
-                            splitViewModel.resumeSession(loaded.toSplitSession(), code)
-                            navController.popBackStack()
-                            navController.navigate(Routes.SPLIT_RESULT)
-                        }
+                    onOpenSession = { code, session ->
+                        splitViewModel.resumeSession(session.toSplitSession(), code)
+                        navController.popBackStack()
+                        navController.navigate(Routes.SPLIT_RESULT)
                     },
                     onManagePin = { navController.navigate(Routes.PIN_MANAGE) },
                     onBack = { navController.popBackStack() },

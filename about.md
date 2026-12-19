@@ -27,24 +27,24 @@ Alongside your shares, S4 writes you a short, plain-language **Recovery Guide**.
 
 This matters more than it sounds: your safety plan does not depend on this app surviving, on you being around to explain, or on your family learning any jargon. The note does the explaining.
 
-The app copies this guide for you after every split — but the full text is reproduced here verbatim, so you never have to write it out by hand. Fill in your real values once — **N** (total shares), **T** (minimum needed), plus the entropy hex and fingerprint shown on S4's split screen — and hand-write the finished guide next to the shares. If your wallet uses an extra passphrase, S4 adds one extra paragraph noting that the passphrase is kept separately.
+The app copies this guide for you after every split — but the full text is reproduced here verbatim, so you never have to write it out by hand. Fill in your real values once — `<N>` (total shares), `<T>` (minimum needed), plus the entropy hex and fingerprint shown on S4's split screen — and hand-write the finished guide next to the shares. If your wallet uses an extra passphrase, S4 adds one extra paragraph noting that the passphrase is kept separately.
 
 ```
 RECOVERY GUIDE — keep this with your shares.
 
-This wallet's seed was split into **N** shares; any **T** are needed. The shares are SLIP-39 mnemonic shares (real words, not hex).
+This wallet's seed was split into <N> shares; any <T> are needed. The shares are SLIP-39 mnemonic shares (real words, not hex).
 
 To recover the wallet:
 
-1. Enter **T** shares into any SLIP-39 tool (e.g. iancoleman.io/slip39, or a Trezor device).
+1. Enter <T> shares into any SLIP-39 tool (e.g. iancoleman.io/slip39, or a Trezor device).
 
-2. The result is 16 or 32 bytes of hex. That value IS the BIP-39 entropy.
+2. The result is 16, 20, 24, 28 or 32 bytes of hex. That value IS the BIP-39 entropy.
 
-3. Convert it to the 12 or 24 seed words at iancoleman.io/bip39 ("Raw Entropy" tab), or with:
+3. Convert it to the seed words (16 bytes give 12 words, 20 give 15, 24 give 18, 28 give 21, 32 give 24) at iancoleman.io/bip39 ("Raw Entropy" tab), or with:
    pip install mnemonic
    python -c "from mnemonic import Mnemonic; print(Mnemonic('english').to_mnemonic(bytes.fromhex('<hex>')))"
 
-4. Import the 12 or 24 seed words into any BIP-39 wallet — that is the whole wallet. The fingerprint you should see is <fingerprint>.
+4. Import the 12, 15, 18, 21 or 24 seed words into any BIP-39 wallet — that is the whole wallet. The fingerprint you should see is <fingerprint>.
 
 The BIP-39 and SLIP-39 wordlists are published and frozen in their official specs.
 ```

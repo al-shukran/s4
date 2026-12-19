@@ -2,6 +2,15 @@ package com.s4.testutil
 
 class InMemorySharedPreferences : android.content.SharedPreferences {
     private val map = mutableMapOf<String, Any?>()
+
+    /**
+     * 1-based indexes of the commits that fail. As on Android, a failed
+     * commit still updates the in-memory values; only its result is false.
+     */
+    var failingCommits: Set<Int> = emptySet()
+    var commits = 0
+        private set
+
     override fun getAll(): MutableMap<String, *> = map
     override fun getString(key: String?, defValue: String?): String? {
         val v = map[key] ?: return defValue
@@ -14,10 +23,10 @@ class InMemorySharedPreferences : android.content.SharedPreferences {
     override fun getFloat(key: String?, defValue: Float): Float = (map[key] as? Float) ?: defValue
     override fun getBoolean(key: String?, defValue: Boolean): Boolean = (map[key] as? Boolean) ?: defValue
     override fun contains(key: String?): Boolean = map.containsKey(key)
-    override fun edit(): android.content.SharedPreferences.Editor = Editor(map)
+    override fun edit(): android.content.SharedPreferences.Editor = Editor()
     override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
     override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
-    private class Editor(private val map: MutableMap<String, Any?>) : android.content.SharedPreferences.Editor {
+    private inner class Editor : android.content.SharedPreferences.Editor {
         private val tempMap = mutableMapOf<String, Any?>()
         private var clearFlag = false
         override fun putString(key: String?, value: String?): android.content.SharedPreferences.Editor { tempMap[key!!] = value; return this }
@@ -28,7 +37,7 @@ class InMemorySharedPreferences : android.content.SharedPreferences {
         override fun putBoolean(key: String?, value: Boolean): android.content.SharedPreferences.Editor { tempMap[key!!] = value; return this }
         override fun remove(key: String?): android.content.SharedPreferences.Editor { tempMap[key!!] = null; return this }
         override fun clear(): android.content.SharedPreferences.Editor { clearFlag = true; return this }
-        override fun commit(): Boolean { apply(); return true }
+        override fun commit(): Boolean { apply(); return ++commits !in failingCommits }
         override fun apply() {
             if (clearFlag) map.clear()
             tempMap.forEach { (k, v) -> if (v == null) map.remove(k) else map[k] = v }

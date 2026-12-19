@@ -261,6 +261,159 @@ class SessionStoreTest {
         assertTrue(sessionStore.codes().isEmpty())
     }
 
+    // --- #7: an unreadable registry is never replaced ---
+
+    @Test
+    fun `save refuses to overwrite an unreadable registry`() {
+        val codeA = sessionStore.save(session)!!
+        sessionStore.save(session.copy(entropyHex = "fefe"))!!
+        prefs.edit().putString("stamp_session_codes", "enc:broken").commit()
+
+        assertNull("save must fail rather than replace the registry", sessionStore.save(session.copy(entropyHex = "abab")))
+        assertEquals("enc:broken", prefs.getString("stamp_session_codes", null))
+        assertEquals(2, sessionStore.storedCodes().size)
+        assertTrue(prefs.contains("stamp_session_$codeA"))
+    }
+
+    @Test
+    fun `sweepExpired wipes an expired session the registry no longer lists`() {
+        val code = sessionStore.save(session.copy(createdAt = now))!!
+        prefs.edit().putString("stamp_session_codes", "enc:broken").commit()
+
+        now = 1_000L + 10_001L
+        sessionStore.sweepExpired()
+
+        assertFalse("an unlisted expired session must still be wiped", prefs.contains("stamp_session_$code"))
+    }
+
+    @Test
+    fun `delete with an unreadable registry removes the session and leaves the registry`() {
+        val code = sessionStore.save(session)!!
+        prefs.edit().putString("stamp_session_codes", "enc:broken").commit()
+
+        assertTrue(sessionStore.delete(code))
+        assertFalse(prefs.contains("stamp_session_$code"))
+        assertEquals("enc:broken", prefs.getString("stamp_session_codes", null))
+    }
+
+    @Test
+    fun `wipeAll erases listed and unlisted sessions even with an unreadable registry`() {
+        sessionStore.save(session)!!
+        sessionStore.save(session.copy(entropyHex = "fefe"))!!
+        prefs.edit().putString("stamp_session_codes", "enc:broken").commit()
+
+        assertTrue(sessionStore.wipeAll())
+        assertTrue(prefs.all.keys.none { it.startsWith("stamp_session_") })
+    }
+
+    // --- #8: writes are synchronous and their failures roll back ---
+
+    @Test
+    fun `a failed session commit makes save fail and leaves no blob`() {
+        prefs.failingCommits = setOf(prefs.commits + 1)
+
+        assertNull(sessionStore.save(session))
+        assertTrue(sessionStore.storedCodes().isEmpty())
+    }
+
+    @Test
+    fun `a failed registry commit rolls the session back`() {
+        prefs.failingCommits = setOf(prefs.commits + 2)
+
+        assertNull(sessionStore.save(session))
+        assertTrue("the rollback must remove the blob", sessionStore.storedCodes().isEmpty())
+        assertTrue(sessionStore.codes().isEmpty())
+    }
+
+    @Test
+    fun `protectedPutString reports a failed commit`() {
+        prefs.failingCommits = setOf(prefs.commits + 1)
+
+        assertFalse(store.protectedPutString("k", "v"))
+    }
+
+    // --- #9: expiry cannot be extended by setting the wall clock back ---
+
+    @Test
+    fun `setting the wall clock back does not extend a session`() {
+        val wall = 1_000_000L // the wall clock is set back to this after 8 days
+        var elapsed = 0L
+        val clocked = SessionStore(
+            prefs,
+            store,
+            expireAfterMillis = 7 * DAY,
+            nowProvider = SessionStore.expiryClock(store, { wall }, { elapsed }),
+        )
+        val code = clocked.save(session.copy(createdAt = clocked.now()))!!
+
+        elapsed = 8 * DAY
+        assertNull("8 days have passed: the session must be expired", clocked.load(code))
+        assertFalse(prefs.contains("stamp_session_$code"))
+    }
+
+    @Test
+    fun `a forward time seen once is kept after the wall clock is set back and the device reboots`() {
+        var wall = 1_000_000L
+        var elapsed = 0L
+        val before = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { wall }, { elapsed }))
+        val code = before.save(session.copy(createdAt = before.now()))!!
+        wall += 8 * DAY
+        before.now() // the app observes the later time (any read does)
+
+        wall = 1_000_000L
+        elapsed = 0L
+        val rebooted = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { wall }, { elapsed }))
+        assertNull(rebooted.load(code))
+    }
+
+    @Test
+    fun `an edited expiry clock fails closed and wipes every session`() {
+        var elapsed = 0L
+        val clocked = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { 1_000_000L }, { elapsed }))
+        val code = clocked.save(session.copy(createdAt = clocked.now()))!!
+        prefs.edit().putString("stamp_clock", "enc:AAAA:BBBB:CCCC").commit()
+
+        assertNull(clocked.load(code))
+        assertTrue(clocked.storedCodes().isEmpty())
+        assertTrue(store.consumeTamperFlag())
+
+        // The clock is re-anchored, so new sessions live again.
+        val fresh = clocked.save(session.copy(createdAt = clocked.now()))!!
+        assertNotNull(clocked.load(fresh))
+    }
+
+    @Test
+    fun `a Keystore failure while reading the expiry clock does not wipe sessions`() {
+        val wall = 1_000_000L
+        val elapsed = 0L
+        val clocked = SessionStore(prefs, store, 7 * DAY, SessionStore.expiryClock(store, { wall }, { elapsed }))
+        val first = clocked.save(session.copy(createdAt = clocked.now()))!!
+        val second = clocked.save(session.copy(createdAt = clocked.now()))!!
+
+        // A new process whose Keystore fails only for the clock anchor.
+        val flaky = ProtectedPrefsStore(prefs, ThrowsForKey("stamp_clock"))
+        val restarted = SessionStore(prefs, flaky, 7 * DAY, SessionStore.expiryClock(flaky, { wall }, { elapsed }))
+
+        assertNotNull(restarted.load(first))
+        assertEquals(setOf(first, second), restarted.storedCodes().toSet())
+    }
+
+    private companion object {
+        const val DAY = 24L * 60 * 60 * 1000
+    }
+
+    /** A [PrefsCrypto] whose HMAC throws for values stored under [key], as a failing Keystore does. */
+    private class ThrowsForKey(private val key: String) : PrefsCrypto {
+        private val delegate = JvmPrefsCrypto()
+        override fun encrypt(data: ByteArray, aad: ByteArray): Pair<ByteArray, ByteArray> = delegate.encrypt(data, aad)
+        override fun decrypt(ciphertext: ByteArray, iv: ByteArray, aad: ByteArray): ByteArray =
+            delegate.decrypt(ciphertext, iv, aad)
+        override fun hmac(data: ByteArray): ByteArray {
+            if (String(data, Charsets.ISO_8859_1).startsWith(key)) throw IllegalStateException("keystore failed")
+            return delegate.hmac(data)
+        }
+    }
+
     /** A [PrefsCrypto] that throws on the nth encrypt call (1-based). */
     private class FailsOnNthEncrypt(private val failAt: Int) : PrefsCrypto {
         private val delegate = JvmPrefsCrypto()

@@ -23,7 +23,7 @@ class PinStoreInstrumentedTest {
         ProtectedPrefsStore.consumeProcessTamperFlag()
         prefs = newPrefs("pin_store_instr")
         store = ProtectedPrefsStore(prefs)
-        pinStore = PinStore(prefs, store, MonotonicClock(prefs))
+        pinStore = PinStore(prefs, store, MonotonicClock(store))
     }
     private fun newPrefs(tag: String): android.content.SharedPreferences {
         val p = context.getSharedPreferences("${tag}_${System.currentTimeMillis()}", Context.MODE_PRIVATE)

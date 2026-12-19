@@ -209,7 +209,7 @@ fun SplitScreen(
                 onThresholdChange = { value -> threshold = value.roundToInt() },
             )
 
-            splitError?.let { ErrorBanner(it) }
+            ErrorBanner(splitError.orEmpty())
 
             ActionButton(
                 label        = stringResource(R.string.split_into, shareCount),

@@ -137,7 +137,7 @@ fun RestoreScreen(
         )
 
         // ── Error ──────────────────────────────────────────────────────────
-        error?.let { ErrorBanner(it) }
+        ErrorBanner(error.orEmpty())
 
         // ── Result card ────────────────────────────────────────────────────
         result?.let { res ->

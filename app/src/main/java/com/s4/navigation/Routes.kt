@@ -24,4 +24,15 @@ object Routes {
     const val GUIDE = "recoveryGuide"
     const val SETTINGS = "settings"
     const val PIN_MANAGE = "pinManage"
+
+    /**
+     * The bottom-bar tab shown as selected on [route]: Split for the split
+     * flow, Restore for Restore, none elsewhere (the Recovery Guide is
+     * reached from both tabs, so it selects neither).
+     */
+    fun selectedTab(route: String?): String? = when (route) {
+        SPLIT, SPLIT_RESULT -> SPLIT
+        RESTORE -> RESTORE
+        else -> null
+    }
 }

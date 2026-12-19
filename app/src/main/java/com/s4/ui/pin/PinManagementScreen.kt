@@ -132,7 +132,7 @@ fun PinManagementScreen(
                 OutlinedTextField(
                     value = newPinText,
                     onValueChange = { input ->
-                        newPinText = input.filter { it.isDigit() }.take(6)
+                        newPinText = sanitizePinInput(input)
                         errorMessage = ""
                         successMessage = ""
                     },
@@ -147,7 +147,7 @@ fun PinManagementScreen(
                 OutlinedTextField(
                     value = confirmPinText,
                     onValueChange = { input ->
-                        confirmPinText = input.filter { it.isDigit() }.take(6)
+                        confirmPinText = sanitizePinInput(input)
                         errorMessage = ""
                         successMessage = ""
                     },
@@ -159,9 +159,7 @@ fun PinManagementScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                if (errorMessage.isNotEmpty()) {
-                    ErrorBanner(errorMessage)
-                }
+                ErrorBanner(errorMessage)
             }
 
             Text(
@@ -254,7 +252,7 @@ fun PinManagementScreen(
                 enabled = !isSubmitting,
                 onClick = {
                     if (isSubmitting) return@ActionButton
-                    if (newPinText.length != 6) {
+                    if (!isCompletePin(newPinText)) {
                         errorMessage = "PIN must be exactly 6 digits."
                         successMessage = ""
                     } else if (newPinText != confirmPinText) {

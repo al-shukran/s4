@@ -17,7 +17,7 @@
 package com.s4.data.session
 
 import android.content.SharedPreferences
-import androidx.core.content.edit
+import com.s4.data.repository.MonotonicClock
 import com.s4.data.repository.ProtectedPrefsStore
 import com.s4.model.StampingSession
 
@@ -36,12 +36,20 @@ import com.s4.model.StampingSession
  * [load]/[codes]. [save]/[load] fail closed — a session is only ever returned
  * fully decrypted, structurally valid, and unexpired, and a failed write
  * persists nothing.
+ *
+ * Expiry is measured on [nowProvider], by default a [MonotonicClock] floored
+ * at the wall clock: it follows the wall clock forward but never back, so
+ * setting the device clock back cannot extend a session while the device runs.
+ * Time the device spends off is counted only as far as the wall clock shows
+ * it, so with the wall clock set back, a reboot loses that time. An edited clock
+ * anchor fails closed: every session reads as expired, then the clock is
+ * re-anchored.
  */
 internal class SessionStore(
     private val prefs: SharedPreferences,
     private val store: ProtectedPrefsStore,
     private val expireAfterMillis: Long = EXPIRE_AFTER_MILLIS,
-    private val nowProvider: () -> Long = { System.currentTimeMillis() },
+    private val nowProvider: () -> Long = expiryClock(store),
 ) {
     companion object {
         /** One week — the longest a stamping session may live on disk. */
@@ -51,17 +59,83 @@ internal class SessionStore(
         private const val KEY_REGISTRY = "stamp_session_codes"
         private const val REGISTRY_SEPARATOR = ","
         private const val MAX_COLLISION_TRIES = 64
+        private const val KEY_CLOCK = "stamp_clock"
+        private const val CLOCK_PERSIST_INTERVAL_MS = 60_000L
+
+        /** Returned by a time source whose stored anchor failed its integrity check. */
+        const val CLOCK_UNTRUSTED = Long.MAX_VALUE
+
+        /** The default expiry time source; see the class comment. */
+        fun expiryClock(
+            store: ProtectedPrefsStore,
+            wallClock: () -> Long = { System.currentTimeMillis() },
+            elapsedRealtime: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+        ): () -> Long {
+            val clock = MonotonicClock(store, KEY_CLOCK, wallClock, elapsedRealtime)
+            var lastPersisted: Long? = null
+            return {
+                val now = clock.now()
+                if (clock.consumeTampered()) {
+                    clock.persistNow() // re-anchor so later sessions can live
+                    lastPersisted = null
+                    CLOCK_UNTRUSTED
+                } else {
+                    // Keep the anchor fresh, so a reboot loses little time and
+                    // a later rollback finds the forward time already recorded.
+                    val due = lastPersisted?.let { now - it >= CLOCK_PERSIST_INTERVAL_MS } ?: true
+                    if (due && clock.persistNow()) {
+                        lastPersisted = now
+                    }
+                    now
+                }
+            }
+        }
+    }
+
+    /** The current time on the expiry clock, for stamping a new session's `createdAt`. */
+    fun now(): Long = currentTime().let { if (it == CLOCK_UNTRUSTED) currentTime() else it }
+
+    /**
+     * Reads the expiry clock. An untrusted clock fails closed: every stored
+     * session is wiped, because none of their ages can be checked.
+     */
+    private fun currentTime(): Long {
+        val now = nowProvider()
+        if (now == CLOCK_UNTRUSTED) wipeAll()
+        return now
+    }
+
+    /**
+     * Erases every stored session, listed or not, and the registry, in one
+     * commit. Returns true only when no session record remains.
+     */
+    fun wipeAll(): Boolean {
+        val keys = storedCodes().map(::sessionKey) + KEY_REGISTRY
+        return store.removeProtected(*keys.toTypedArray()) && storedCodes().isEmpty()
     }
 
     /** Saves [session] under a fresh code and returns it, or null on failure. */
     fun save(session: StampingSession): String? {
+        // An unreadable registry is never replaced: writing [code] over it
+        // would unlist (and stop sweeping) every session it tracked.
+        val listed = registryCodes() ?: return null
+        val hadRegistry = prefs.contains(KEY_REGISTRY)
         val code = availableCode() ?: return null
         val record = SessionCodec.encode(session)
-        if (!store.protectedPutString(sessionKey(code), record)) return null
-        if (!registryPutAll(registryCodes() + code)) {
+        if (!store.protectedPutString(sessionKey(code), record)) {
+            // A failed commit can still leave the value in memory; drop it.
+            store.removeProtected(sessionKey(code))
+            return null
+        }
+        if (!registryPutAll(listed + code)) {
             // A failed registry write must not leave an orphaned session blob
             // on disk: roll back so "a failed save persists nothing".
-            prefs.edit { remove(sessionKey(code)) }
+            if (hadRegistry) {
+                store.removeProtected(sessionKey(code))
+                registryPutAll(listed)
+            } else {
+                store.removeProtected(sessionKey(code), KEY_REGISTRY)
+            }
             return null
         }
         return code
@@ -93,9 +167,11 @@ internal class SessionStore(
     fun delete(code: String): Boolean {
         if (!SessionCodeGenerator.isValidCode(code)) return false
         if (!prefs.contains(sessionKey(code))) return false
-        val remaining = registryCodes() - code
-        prefs.edit { remove(sessionKey(code)) }
-        return registryPutAll(remaining)
+        val listed = registryCodes()
+        if (!store.removeProtected(sessionKey(code))) return false
+        // An unreadable registry is left as it is (never replaced); the
+        // blob itself is gone, so the stale entry lists nothing.
+        return listed == null || registryPutAll(listed - code)
     }
 
     /**
@@ -104,7 +180,7 @@ internal class SessionStore(
      */
     fun codes(): List<String> {
         val live = mutableListOf<String>()
-        for (code in registryCodes()) {
+        for (code in registryCodes().orEmpty()) {
             if (load(code) != null) live.add(code)
         }
         return live
@@ -114,15 +190,24 @@ internal class SessionStore(
      * Physically deletes every session that is verifiably past its expiry.
      * A session is only removed once it decrypts and is confirmed expired, so
      * this is safe to run from background alarms and after a device-clock change.
+     * It scans the stored records, not the registry, so a session the
+     * registry no longer lists is still wiped on time.
      */
     fun sweepExpired() {
-        for (code in registryCodes()) {
+        for (code in storedCodes()) {
             load(code) // load() deletes the record when the session is expired
         }
     }
 
+    /** Codes of every session record on disk, listed or not. */
+    fun storedCodes(): List<String> =
+        prefs.all.keys
+            .filter { it.startsWith(KEY_PREFIX) }
+            .map { it.removePrefix(KEY_PREFIX) }
+            .filter { SessionCodeGenerator.isValidCode(it) }
+
     private fun isExpired(session: StampingSession): Boolean =
-        session.createdAt <= 0L || session.createdAt + expireAfterMillis < nowProvider()
+        session.createdAt <= 0L || currentTime() - session.createdAt > expireAfterMillis
 
     private fun availableCode(): String? {
         repeat(MAX_COLLISION_TRIES) {
@@ -132,12 +217,16 @@ internal class SessionStore(
         return null
     }
 
-    private fun registryCodes(): List<String> {
+    /**
+     * The listed codes: empty when there is no registry yet, null when a
+     * registry exists but cannot be read (callers must not overwrite it).
+     */
+    private fun registryCodes(): List<String>? {
         val raw = prefs.getString(KEY_REGISTRY, null) ?: return emptyList()
         if (raw.startsWith(ProtectedPrefsStore.ENC_PREFIX)) {
             // Protected (normal) registry. Fail closed on corruption: an
             // unreadable protected registry is never silently replaced.
-            val decrypted = store.readProtectedValueOrNull(KEY_REGISTRY) ?: return emptyList()
+            val decrypted = store.readProtectedValueOrNull(KEY_REGISTRY) ?: return null
             return parseCodes(decrypted)
         }
         // Legacy plaintext registry — from an install predating protection, or
