@@ -21,6 +21,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
@@ -131,7 +134,7 @@ class SplitRestoreFlowTest {
         composeRule.onNodeWithTag("sharesInput").performTextReplacement(shareLines.take(3).joinToString("\n"))
         composeRule.onNodeWithTag("restoreButton").performScrollTo().performClick()
 
-        waitForText(mnemonic24, substring = true)
+        revealRecoveredWords()
         composeRule.onNodeWithText(mnemonic24, substring = true).assertExists()
     }
 
@@ -166,7 +169,7 @@ class SplitRestoreFlowTest {
         composeRule.onNodeWithTag("sharesInput").performTextReplacement(shareLines.take(2).joinToString("\n"))
         composeRule.onNodeWithTag("restoreButton").performScrollTo().performClick()
 
-        waitForText(mnemonic12, substring = true)
+        revealRecoveredWords()
         composeRule.onNodeWithText(mnemonic12, substring = true).assertExists()
     }
 
@@ -329,7 +332,7 @@ class SplitRestoreFlowTest {
     @Test
     fun recoveryGuide_openFromSplitTab_showsGenericTemplate() {
         composeRule.onNodeWithTag("openGuideSplit").performScrollTo().performClick()
-        waitForText("RECOVERY GUIDE", substring = true)
+        revealGuide()
         composeRule.onNodeWithText("RECOVERY GUIDE", substring = true).assertExists()
     }
 
@@ -340,7 +343,7 @@ class SplitRestoreFlowTest {
         waitForText("Seed shares", substring = true)
 
         composeRule.onNodeWithText("Recovery Guide").performScrollTo().performClick()
-        waitForText("RECOVERY GUIDE", substring = true)
+        revealGuide()
 
         // Real T/N and a real 16-char fingerprint are rendered.
         composeRule.onNodeWithText("This wallet's seed was split into 6 shares; any 3 are needed", substring = true).assertExists()
@@ -355,7 +358,7 @@ class SplitRestoreFlowTest {
         waitForText("Seed shares", substring = true)
 
         composeRule.onNodeWithText("Recovery Guide").performScrollTo().performClick()
-        waitForText("RECOVERY GUIDE", substring = true)
+        revealGuide()
 
         composeRule.onNodeWithText("This wallet uses a BIP-39 passphrase", substring = true).assertExists()
         composeRule.onNodeWithText("The passphrase is NOT in these shares", substring = true).assertExists()
@@ -364,7 +367,7 @@ class SplitRestoreFlowTest {
     @Test
     fun recoveryGuide_copyButton_copiesVerbatimText() {
         composeRule.onNodeWithTag("openGuideSplit").performScrollTo().performClick()
-        waitForText("RECOVERY GUIDE", substring = true)
+        revealGuide()
 
         composeRule.onNodeWithText("Copy guide").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -423,8 +426,28 @@ class SplitRestoreFlowTest {
         return value
     }
 
-    /** All 33-word SLIP-39 share phrases currently on screen, in order. */
+    /** The guide text stays out of the accessibility tree until revealed (#26). */
+    private fun revealGuide() {
+        waitUntil { composeRule.onAllNodesWithTag("guideText").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("guideText").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+    }
+
+    /** Recovered words stay out of the accessibility tree until revealed (#26). */
+    private fun revealRecoveredWords() {
+        waitUntil { composeRule.onAllNodesWithTag("recoveredWords").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("recoveredWords").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+    }
+
+    /** All 33-word SLIP-39 share phrases currently on screen, in order, each revealed first (#26). */
     private fun readSharePhrases(): List<String> {
+        composeRule.onAllNodes(hasTestTagPrefix("share_")).fetchSemanticsNodes().forEach { node ->
+            node.config.getOrNull(SemanticsActions.OnClick)?.action?.let { reveal ->
+                composeRule.runOnIdle { reveal() }
+            }
+        }
+        composeRule.waitForIdle()
         val phrases = mutableListOf<String>()
         composeRule.onAllNodes(hasText(" ", substring = true))
             .fetchSemanticsNodes()
@@ -454,5 +477,9 @@ class SplitRestoreFlowTest {
         val cm = context.getSystemService(ClipboardManager::class.java)
         return cm.primaryClip?.getItemAt(0)?.text?.toString()
             ?: throw AssertionError("clipboard is empty")
+    }
+
+    private fun hasTestTagPrefix(prefix: String) = SemanticsMatcher("test tag starts with $prefix") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
     }
 }

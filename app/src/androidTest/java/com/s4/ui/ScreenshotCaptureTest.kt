@@ -20,6 +20,7 @@ import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -161,7 +162,7 @@ class ScreenshotCaptureTest {
 
         // 4. Session-backed Recovery Guide (real T/N + fingerprint).
         composeRule.onNodeWithText("Recovery Guide").performScrollTo().performClick()
-        waitForText("RECOVERY GUIDE")
+        composeRule.waitUntil(timeoutMillis = 30_000) { composeRule.onAllNodesWithTag("guideText").fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitForIdle()
         park("guide")
 
@@ -171,7 +172,7 @@ class ScreenshotCaptureTest {
         composeRule.onNodeWithText("Done").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("openGuideSplit").performScrollTo().performClick()
-        waitForText("RECOVERY GUIDE")
+        composeRule.waitUntil(timeoutMillis = 30_000) { composeRule.onAllNodesWithTag("guideText").fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitForIdle()
         park("guide-blank")
         composeRule.onNodeWithText("Done").performScrollTo().performClick()
@@ -186,8 +187,8 @@ class ScreenshotCaptureTest {
         val shares = Slip39.split(SplitParams(threshold = 3, shareCount = 5), entropy())
         composeRule.onNodeWithTag("sharesInput").performTextReplacement(shares.take(3).joinToString("\n"))
         composeRule.onNodeWithTag("restoreButton").performScrollTo().performClick()
-        waitForText(MNEMONIC_24)
-        composeRule.onNodeWithText(MNEMONIC_24, substring = true).performScrollTo()
+        waitForText("Fingerprint", substring = true)
+        composeRule.onNodeWithTag("recoveredWords").performScrollTo()
         composeRule.waitForIdle()
         park("restore-result")
 

@@ -36,9 +36,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +58,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.inputText
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -241,7 +248,17 @@ fun PassphraseField(
         },
         shape   = MaterialTheme.shapes.small,
         colors  = s4TextFieldColors(),
-        modifier = modifier.testTag("passphraseField"),
+        // Masked, the passphrase stays out of the accessibility tree too (#26);
+        // Show reveals it there as on screen.
+        modifier = Modifier
+            .secretInputSemantics(
+                revealed    = visible,
+                description = stringResource(R.string.secret_hidden_format, stringResource(R.string.passphrase_label)),
+                revealLabel = stringResource(R.string.show),
+                onReveal    = onToggleVisible,
+            )
+            .then(modifier)
+            .testTag("passphraseField"),
     )
 }
 
@@ -416,4 +433,41 @@ fun ClipboardRiskDialog(
             }
         },
     )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Secrets and the accessibility tree
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Keeps a secret shown on screen out of the accessibility tree until it is
+ * revealed (#26). Accessibility services read that tree, and FLAG_SECURE does
+ * not cover it. Until [revealed], this node and everything under it expose
+ * only [description] and a reveal action labelled [revealLabel].
+ */
+fun Modifier.secretSemantics(
+    revealed: Boolean,
+    description: String,
+    revealLabel: String,
+    onReveal: () -> Unit,
+): Modifier = if (revealed) this else clearAndSetSemantics {
+    contentDescription = description
+    onClick(label = revealLabel) { onReveal(); true }
+}
+
+/**
+ * [secretSemantics] for a text field: the field stays editable, but until
+ * [revealed] its text is replaced by [description] in the accessibility tree.
+ * Must come before the field's own modifiers so it overrides them.
+ */
+fun Modifier.secretInputSemantics(
+    revealed: Boolean,
+    description: String,
+    revealLabel: String,
+    onReveal: () -> Unit,
+): Modifier = if (revealed) this else semantics {
+    editableText = AnnotatedString("")
+    inputText = AnnotatedString("")
+    contentDescription = description
+    onClick(label = revealLabel) { onReveal(); true }
 }

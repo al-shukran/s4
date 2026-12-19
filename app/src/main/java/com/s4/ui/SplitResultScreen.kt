@@ -323,6 +323,9 @@ fun SplitResultScreen(
  */
 @Composable
 private fun ShareCard(index: Int, mnemonic: String) {
+    // Each share is revealed to accessibility services on its own (#26).
+    var revealed by remember(mnemonic) { mutableStateOf(false) }
+    val label = stringResource(R.string.share_label_format, index)
     SectionCard {
         Row(
             modifier              = Modifier.fillMaxWidth(),
@@ -335,7 +338,7 @@ private fun ShareCard(index: Int, mnemonic: String) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text  = stringResource(R.string.share_label_format, index),
+                    text  = label,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -343,6 +346,14 @@ private fun ShareCard(index: Int, mnemonic: String) {
                     text  = mnemonic,
                     style = MonoMeta.data,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .testTag("share_$index")
+                        .secretSemantics(
+                            revealed    = revealed,
+                            description = stringResource(R.string.secret_hidden_format, label),
+                            revealLabel = stringResource(R.string.show),
+                            onReveal    = { revealed = true },
+                        ),
                 )
             }
         }
