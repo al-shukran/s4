@@ -25,6 +25,7 @@ class SessionScrubTest {
         val steps = mutableListOf<String>()
         SessionScrub.run(
             locked = locked,
+            eraseDue = { steps += "erase" },
             hasSessions = { hasSessions },
             retryLater = { steps += "retry" },
             migrate = { steps += "migrate" },
@@ -34,11 +35,11 @@ class SessionScrubTest {
     }
 
     @Test
-    fun aLockedPhoneGetsAnotherTry() = assertEquals(listOf("retry"), scrub(locked = true))
+    fun aLockedPhoneErasesWhatIsDueAndGetsAnotherTry() = assertEquals(listOf("erase", "retry"), scrub(locked = true))
 
     @Test
-    fun noTryIsArmedWithoutSessions() = assertEquals(emptyList<String>(), scrub(locked = true, hasSessions = false))
+    fun noTryIsArmedWithoutSessions() = assertEquals(listOf("erase"), scrub(locked = true, hasSessions = false))
 
     @Test
-    fun oldKeyDataMovesBeforeTheSweep() = assertEquals(listOf("migrate", "sweep"), scrub(locked = false))
+    fun oldKeyDataMovesBeforeTheSweep() = assertEquals(listOf("erase", "migrate", "sweep"), scrub(locked = false))
 }

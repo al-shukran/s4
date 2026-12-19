@@ -28,6 +28,7 @@ internal object SessionScrub {
         val repository = SessionRepository(context)
         run(
             locked = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true,
+            eraseDue = repository::eraseDue,
             hasSessions = repository::hasStoredSessions,
             retryLater = SessionExpiryAlarm(context)::retryLater,
             migrate = { KeyMigration.migrateLegacyKeys(context) },
@@ -39,18 +40,22 @@ internal object SessionScrub {
     }
 
     /**
-     * While the phone is locked the session keys cannot be used (#28), so
-     * another try is armed. Otherwise data still under the keys of an earlier
-     * version is moved first: an alarm or a reboot can come before the app is
-     * opened after an update.
+     * Records past their erase deadline are removed first; that needs no key,
+     * so it also runs on a locked phone (#40). While the phone is locked the
+     * session keys cannot be used (#28), so another try is armed for what
+     * remains. Otherwise data still under the keys of an earlier version is
+     * moved first: an alarm or a reboot can come before the app is opened
+     * after an update.
      */
     fun run(
         locked: Boolean,
+        eraseDue: () -> Unit,
         hasSessions: () -> Boolean,
         retryLater: () -> Unit,
         migrate: () -> Unit,
         sweepAndRearm: () -> Unit,
     ) {
+        eraseDue()
         if (locked) {
             if (hasSessions()) retryLater()
             return

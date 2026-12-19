@@ -44,6 +44,14 @@ import com.s4.model.StampingSession
  * reboot) erases every session, and the clock restarts from the wall clock
  * (#35). A session stamped later than the clock now reads is erased too. An
  * edited clock anchor fails closed the same way.
+ *
+ * Each session also has a plain erase deadline (its expiry on the same
+ * clock). The session keys work only while the phone is unlocked (#28), so an
+ * expiry alarm that fires on a locked phone cannot decrypt a record to check
+ * its age; [eraseDue] removes every record past its deadline without the keys
+ * (#40). The deadline is not secret, and changing it can only erase a record
+ * early (which file access allows anyway) or leave the bytes until the next
+ * unlocked sweep, where the protected expiry still applies.
  */
 internal class SessionStore(
     private val prefs: SharedPreferences,
@@ -57,6 +65,7 @@ internal class SessionStore(
 
         private const val KEY_PREFIX = "stamp_session_"
         private const val KEY_REGISTRY = "stamp_session_codes"
+        private const val KEY_ERASE_AT_PREFIX = "stamp_erase_at_"
         private const val REGISTRY_SEPARATOR = ","
         private const val MAX_COLLISION_TRIES = 64
         private const val KEY_CLOCK = "stamp_clock"
@@ -124,7 +133,7 @@ internal class SessionStore(
      * commit. Returns true only when no session record remains.
      */
     fun wipeAll(): Boolean {
-        val keys = storedCodes().map(::sessionKey) + KEY_REGISTRY
+        val keys = storedCodes().map(::sessionKey) + eraseAtKeys() + KEY_REGISTRY
         return store.removeProtected(*keys.toTypedArray()) && storedCodes().isEmpty()
     }
 
@@ -134,7 +143,7 @@ internal class SessionStore(
      * remains and the keys are gone.
      */
     fun resetKeys(): Boolean {
-        val keys = storedCodes().map(::sessionKey) + KEY_REGISTRY + KEY_CLOCK
+        val keys = storedCodes().map(::sessionKey) + eraseAtKeys() + KEY_REGISTRY + KEY_CLOCK
         return store.removeProtected(*keys.toTypedArray()) && storedCodes().isEmpty() && store.deleteKeys()
     }
 
@@ -146,19 +155,20 @@ internal class SessionStore(
         val hadRegistry = prefs.contains(KEY_REGISTRY)
         val code = availableCode() ?: return null
         val record = SessionCodec.encode(session)
-        if (!store.protectedPutString(sessionKey(code), record)) {
+        // The deadline is written first, so no record is ever on disk without one.
+        if (!putEraseAt(code, session) || !store.protectedPutString(sessionKey(code), record)) {
             // A failed commit can still leave the value in memory; drop it.
-            store.removeProtected(sessionKey(code))
+            store.removeProtected(sessionKey(code), eraseAtKey(code))
             return null
         }
         if (!registryPutAll(listed + code)) {
             // A failed registry write must not leave an orphaned session blob
             // on disk: roll back so "a failed save persists nothing".
             if (hadRegistry) {
-                store.removeProtected(sessionKey(code))
+                store.removeProtected(sessionKey(code), eraseAtKey(code))
                 registryPutAll(listed)
             } else {
-                store.removeProtected(sessionKey(code), KEY_REGISTRY)
+                store.removeProtected(sessionKey(code), eraseAtKey(code), KEY_REGISTRY)
             }
             return null
         }
@@ -192,7 +202,7 @@ internal class SessionStore(
         if (!SessionCodeGenerator.isValidCode(code)) return false
         if (!prefs.contains(sessionKey(code))) return false
         val listed = registryCodes()
-        if (!store.removeProtected(sessionKey(code))) return false
+        if (!store.removeProtected(sessionKey(code), eraseAtKey(code))) return false
         // An unreadable registry is left as it is (never replaced); the
         // blob itself is gone, so the stale entry lists nothing.
         return listed == null || registryPutAll(listed - code)
@@ -219,8 +229,30 @@ internal class SessionStore(
      */
     fun sweepExpired() {
         for (code in storedCodes()) {
-            load(code) // load() deletes the record when the session is expired
+            // load() deletes the record when the session is expired. A live
+            // session saved before erase deadlines existed gets one here.
+            val session = load(code) ?: continue
+            if (eraseAt(code) == null) putEraseAt(code, session)
         }
+        // Deadlines left without a record, and codes erased by [eraseDue]
+        // while the registry could not be rewritten, are dropped.
+        val stored = storedCodes().toSet()
+        val orphans = eraseAtKeys().filter { it.removePrefix(KEY_ERASE_AT_PREFIX) !in stored }
+        if (orphans.isNotEmpty()) store.removeProtected(*orphans.toTypedArray())
+        val listed = registryCodes() ?: return
+        if (listed.any { it !in stored }) registryPutAll(listed.filter { it in stored })
+    }
+
+    /**
+     * Removes every record whose erase deadline is at or before [wallNow],
+     * without the session keys, so it works on a locked phone (#40). The
+     * protected registry is left as it is; [sweepExpired] drops the erased
+     * codes from it later, and until then they list nothing.
+     */
+    fun eraseDue(wallNow: Long) {
+        val due = storedCodes().filter { code -> eraseAt(code)?.let { wallNow >= it } == true }
+        if (due.isEmpty()) return
+        store.removeProtected(*due.flatMap { listOf(sessionKey(it), eraseAtKey(it)) }.toTypedArray())
     }
 
     /** Codes of every session record on disk, listed or not. */
@@ -275,4 +307,14 @@ internal class SessionStore(
         store.protectedPutString(KEY_REGISTRY, codes.joinToString(REGISTRY_SEPARATOR))
 
     private fun sessionKey(code: String): String = KEY_PREFIX + code
+
+    private fun eraseAtKey(code: String): String = KEY_ERASE_AT_PREFIX + code
+
+    private fun eraseAtKeys(): List<String> = prefs.all.keys.filter { it.startsWith(KEY_ERASE_AT_PREFIX) }
+
+    private fun eraseAt(code: String): Long? =
+        runCatching { prefs.getString(eraseAtKey(code), null) }.getOrNull()?.toLongOrNull()
+
+    private fun putEraseAt(code: String, session: StampingSession): Boolean =
+        prefs.edit().putString(eraseAtKey(code), (session.createdAt + expireAfterMillis).toString()).commit()
 }
