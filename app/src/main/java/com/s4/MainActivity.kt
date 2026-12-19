@@ -96,7 +96,7 @@ fun S4App() {
     // AuthPinScreen shows setup (no PIN) or unlock (PIN set). No skip path.
     var isUnlocked by remember { mutableStateOf(false) }
 
-    // Re-lock when the app goes to background (ON_STOP) if a PIN is set.
+    // Re-lock when the app goes to background (ON_STOP).
     // This covers lending the phone / shoulder-surfing when the Android lock
     // screen is already unlocked — the in-memory `isUnlocked` flag alone would
     // otherwise keep seed material exposed. Uses the monotonic clock's lockout
@@ -105,7 +105,9 @@ fun S4App() {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, isUnlocked) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && pinRepository.isPinSet()) {
+            // Always: a PIN record gone from disk must not keep the app open;
+            // the gate then asks for a new PIN, which erases saved sessions.
+            if (event == Lifecycle.Event.ON_STOP) {
                 isUnlocked = false
             }
         }
@@ -216,6 +218,7 @@ fun S4App() {
             composable(Routes.PIN_MANAGE) {
                 PinManagementScreen(
                     repository = pinRepository,
+                    eraseSessions = sessionRepository::resetForNewPin,
                     onBack = { navController.popBackStack() },
                 )
             }

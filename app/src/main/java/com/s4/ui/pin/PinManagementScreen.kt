@@ -63,6 +63,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun PinManagementScreen(
     repository: PinRepository,
+    /** Erases saved stamping sessions; run before a PIN is set without the old one. */
+    eraseSessions: () -> Boolean,
     onBack: () -> Unit,
 ) {
     var newPinText by remember { mutableStateOf("") }
@@ -263,26 +265,15 @@ fun PinManagementScreen(
                             // Require current PIN verification before change
                             showVerifyDialog = true
                         } else {
+                            // No PIN can be verified: saved sessions are erased
+                            // before the new PIN is set (createPin).
                             val newPin = newPinText
                             val pinManager = PinManager()
                             isSubmitting = true
                             scope.launch {
-                                val salt = withContext(Dispatchers.Default) { pinManager.generateSalt() }
-                                val hash = withContext(Dispatchers.Default) { pinManager.hashPin(newPin, salt) }
                                 val saved = withContext(Dispatchers.Default) {
-                                    pinManager.verifyPin(
-                                        newPin,
-                                        salt,
-                                        hash,
-                                        PinManager.DEFAULT_ITERATIONS,
-                                        PinManager.DEFAULT_ALGORITHM,
-                                    )
-                                } && repository.savePin(
-                                    hash,
-                                    salt,
-                                    PinManager.DEFAULT_ITERATIONS,
-                                    PinManager.DEFAULT_ALGORITHM,
-                                )
+                                    createPin(repository, pinManager, newPin, eraseSessions)
+                                }
                                 isSubmitting = false
                                 if (saved) {
                                     newPinText = ""
