@@ -52,6 +52,7 @@ void round_function(
  *          passphrase: null terminated ascii string
  *          iteration_exponent: exponent for the number of pbkd rounds to use
  *          identifier: identifier for the shard set (used as part of the salt)
+ *          extendable: extendable backup flag (an extendable set uses no salt prefix)
  *          output: memory location to write output to (same length as the input)
  */
 void slip39_encrypt(
@@ -60,6 +61,7 @@ void slip39_encrypt(
     const char *passphrase,
     uint8_t iteration_exponent,
     uint16_t identifier,
+    uint8_t extendable,
     uint8_t *output
 );
 
@@ -71,6 +73,7 @@ void slip39_encrypt(
  *          passphrase: null terminated ascii string
  *          iteration_exponent: exponent for the number of pbkd rounds to use
  *          identifier: identifier for the shard set (used as part of the salt)
+ *          extendable: extendable backup flag (an extendable set uses no salt prefix)
  *          output: memory location to write output to (same length as the input)
  */
 void slip39_decrypt(
@@ -79,6 +82,7 @@ void slip39_decrypt(
     const char *passphrase,
     uint8_t iteration_exponent,
     uint16_t identifier,
+    uint8_t extendable,
     uint8_t *output
 );
 

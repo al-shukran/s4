@@ -53,8 +53,10 @@ class Slip39Test {
 
     @Test
     fun officialTrezorVectors_combineToExactSecret() {
-        val valid = vectors.filter { it.secretHex.isNotEmpty() && !it.isExtendable }
-        assertTrue("expected 11 valid non-extendable vectors, got ${valid.size}", valid.size == 11)
+        val valid = vectors.filter { it.secretHex.isNotEmpty() }
+        // 11 classic and 4 extendable (issue #37) valid vectors.
+        assertTrue("expected 15 valid vectors, got ${valid.size}", valid.size == 15)
+        assertTrue(valid.count { it.description.contains("xtendable") } == 4)
 
         for (v in valid) {
             // The official vectors are generated with the SLIP-39 passphrase b"TREZOR".
@@ -65,8 +67,8 @@ class Slip39Test {
 
     @Test
     fun officialTrezorVectors_invalidCasesError() {
-        val invalid = vectors.filter { it.secretHex.isEmpty() && !it.isExtendable }
-        assertTrue("expected 30 invalid non-extendable vectors, got ${invalid.size}", invalid.size == 30)
+        val invalid = vectors.filter { it.secretHex.isEmpty() }
+        assertTrue("expected 30 invalid vectors, got ${invalid.size}", invalid.size == 30)
 
         for (v in invalid) {
             assertThrows("${v.description}", Slip39Exception::class.java) {
@@ -316,9 +318,7 @@ class Slip39Test {
         val description: String,
         val mnemonics: List<String>,
         val secretHex: String,
-    ) {
-        val isExtendable: Boolean get() = description.contains("xtendable", ignoreCase = true)
-    }
+    )
 
     @Test
     fun split_failsWithNoSharesWhenSecureRandomFails() {
