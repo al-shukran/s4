@@ -1,0 +1,136 @@
+name: Release
+
+# A v* tag builds the release APK, signs it with the key held in the protected
+# "release" environment, checks it (permissions, signer, source commit, same
+# signer as the previous release) and publishes it with its provenance record
+# and checksums. The environment requires a reviewer before the job starts.
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, sign, verify and publish
+    runs-on: macos-latest
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: write
+    env:
+      BUILD_TOOLS_VERSION: "36.0.0"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check the tag against the version, the changelog and master
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^S4_VERSION_NAME=//p' gradle.properties)"
+          [[ "$TAG" == "v$version" ]] || { echo "::error::tag $TAG does not match S4_VERSION_NAME $version"; exit 1; }
+          grep -qF "## [$version]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no [$version] entry"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "::error::$TAG is not on master"; exit 1; }
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # No caches in this job: the signed build uses only freshly installed inputs.
+      - name: Install Android SDK components
+        run: |
+          SDKMAN="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMAN" --licenses >/dev/null 2>&1 || true
+          "$SDKMAN" --install "ndk;29.0.14206865" "platform-tools" "build-tools;$BUILD_TOOLS_VERSION" >/dev/null
+          "$SDKMAN" --channel=3 --install "platforms;android-37.0" >/dev/null
+
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-disabled: true
+
+      - name: Build the signed release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.S4_KEYSTORE_BASE64 }}
+          ORG_GRADLE_PROJECT_S4_RELEASE_STORE_PASSWORD: ${{ secrets.S4_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_S4_RELEASE_KEY_ALIAS: ${{ secrets.S4_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_S4_RELEASE_KEY_PASSWORD: ${{ secrets.S4_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in KEYSTORE_BASE64 ORG_GRADLE_PROJECT_S4_RELEASE_STORE_PASSWORD ORG_GRADLE_PROJECT_S4_RELEASE_KEY_ALIAS ORG_GRADLE_PROJECT_S4_RELEASE_KEY_PASSWORD; do
+            [[ -n "${!v}" ]] || { echo "::error::the release environment lacks the secret for $v"; exit 1; }
+          done
+          umask 077
+          keystore="$RUNNER_TEMP/s4-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          ORG_GRADLE_PROJECT_S4_RELEASE_STORE_FILE="$keystore" ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/s4-release.jks"
+
+      - name: Verify the APK and write the provenance record
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dist"
+          apk="$RUNNER_TEMP/dist/s4-$TAG.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          tools/release/verify-release.sh "$apk" "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" | tee "$RUNNER_TEMP/verify.txt"
+          sed -n '/^== provenance ==$/,$p' "$RUNNER_TEMP/verify.txt" | sed '1d' > "$RUNNER_TEMP/dist/s4-$TAG.provenance.txt"
+          grep -q '^apk-sha256: ' "$RUNNER_TEMP/dist/s4-$TAG.provenance.txt"
+
+      - name: Check the signer against the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          apksigner="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner"
+          signer() { "$apksigner" verify --print-certs "$1" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p'; }
+          prev="$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 50 --json tagName --jq '.[].tagName' | grep -vxF "$TAG" | head -1)"
+          [[ -n "$prev" ]] || { echo "::error::no previous release to compare the signer with"; exit 1; }
+          gh release download "$prev" -R "$GITHUB_REPOSITORY" -p '*.apk' -D "$RUNNER_TEMP/prev"
+          prev_apks=("$RUNNER_TEMP"/prev/*.apk)
+          [[ ${#prev_apks[@]} -eq 1 ]] || { echo "::error::$prev has ${#prev_apks[@]} APK assets, expected 1"; exit 1; }
+          old="$(signer "${prev_apks[0]}")"
+          new="$(signer "$RUNNER_TEMP/dist/s4-$TAG.apk")"
+          [[ -n "$old" && "$old" == "$new" ]] || { echo "::error::signer $new differs from $prev signer $old"; exit 1; }
+          echo "signer SHA-256 $new matches $prev"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          dist="$RUNNER_TEMP/dist"
+          (cd "$dist" && shasum -a 256 "s4-$TAG.apk" "s4-$TAG.provenance.txt" > SHA256SUMS)
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v h="## [$version]" 'index($0, h) == 1 { f = 1; print; next } f && /^## \[/ { exit } f' CHANGELOG.md > "$notes"
+          {
+            echo
+            echo "---"
+            echo "Provenance record (s4-$TAG.provenance.txt):"
+            echo
+            sed 's/^/    /' "$dist/s4-$TAG.provenance.txt"
+            echo
+            echo "Check a downloaded APK with tools/release/verify-release.sh (see SECURITY.md)."
+          } >> "$notes"
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --draft --title "S4 $TAG" --notes-file "$notes" \
+            "$dist/s4-$TAG.apk" "$dist/s4-$TAG.provenance.txt" "$dist/SHA256SUMS"
+          mkdir "$RUNNER_TEMP/uploaded"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/uploaded"
+          (cd "$RUNNER_TEMP/uploaded" && shasum -a 256 -c SHA256SUMS)
+          cmp "$dist/SHA256SUMS" "$RUNNER_TEMP/uploaded/SHA256SUMS"
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest

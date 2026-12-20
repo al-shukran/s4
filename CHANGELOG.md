@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-20
+
+### Security
+- **Recovery Guides filled in by v0.1.0 or v0.2.0 hold the seed.** Treat any written or copied filled guide from those versions as a seed backup: destroy it, or move the funds to a new seed if a copy may have been seen. The guide filled in by this version holds no part of the seed; its conversion step stays generic.
+- Native SLIP-39 code: combine buffers are bounded, restore checks are stricter, HMAC state and PBKDF2 buffers are wiped, an RNG failure stops the operation, string termination is checked, and the unused `combine_shards` is removed.
+- Keystore keys are bound to an unlocked phone. A saved session is erased when the clock reads earlier than its last saved time, and expired sessions are erased on a locked phone, after an update, after a locked alarm and at the next unlock.
+- A PIN reset deletes the session keys. A missing or unreadable PIN record keeps saved sessions behind the PIN, and Settings can replace an unreadable PIN record after re-checking the PIN state.
+- Secrets stay out of the accessibility tree until a touch reveals them, and the secret Copy buttons respond to a touch only.
+- Secret input, saved-session access, the clipboard and backups are hardened; PIN attempts are counted before verification; the PIN throttle and session storage are hardened.
+
+### Fixed
+- Extendable SLIP-39 shares and iteration exponents up to 15 are accepted.
+- Saved sessions stay when the Keystore fails, and session store access is serialized.
+- An erased session and the PIN gate stay closed after a new PIN is set.
+- PIN verification and session resume navigation run on the main thread.
+
+### Changed
+- A `v*` tag builds, signs, verifies and publishes the release APK from CI (`.github/workflows/release.yml`), with its provenance record and `SHA256SUMS`. The job checks that the signer matches `tools/release/signing-cert.sha256` and the previous release.
+- Gradle records checksums for the BOMs a fresh cache resolves.
+
 ## [0.2.0] - 2026-08-28
 
 ### Added
