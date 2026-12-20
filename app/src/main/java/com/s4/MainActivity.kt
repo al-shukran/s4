@@ -96,7 +96,7 @@ fun S4App() {
     // AuthPinScreen shows setup (no PIN) or unlock (PIN set). No skip path.
     var isUnlocked by remember { mutableStateOf(false) }
 
-    // Re-lock when the app goes to background (ON_STOP) if a PIN is set.
+    // Re-lock when the app goes to background (ON_STOP).
     // This covers lending the phone / shoulder-surfing when the Android lock
     // screen is already unlocked — the in-memory `isUnlocked` flag alone would
     // otherwise keep seed material exposed. Uses the monotonic clock's lockout
@@ -105,7 +105,9 @@ fun S4App() {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, isUnlocked) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && pinRepository.isPinSet()) {
+            // Always: a PIN record gone from disk must not keep the app open;
+            // the gate then asks for a new PIN, which erases saved sessions.
+            if (event == Lifecycle.Event.ON_STOP) {
                 isUnlocked = false
             }
         }
@@ -117,24 +119,32 @@ fun S4App() {
     // unlocking, the user returns to the screen they were on (for example the
     // split results, which must never be regenerated mid-copy).
     val navController = rememberNavController()
+    val splitViewModel: SplitViewModel = viewModel()
+    // A PIN set without the old one erases saved sessions; one already open in
+    // memory is dropped with them.
+    val eraseSessions = {
+        splitViewModel.dismissResult()
+        sessionRepository.resetForNewPin()
+    }
 
     if (!isUnlocked) {
         AuthPinScreen(
             repository = pinRepository,
             onAuthenticated = {
-                isUnlocked = true
+                // A PIN check can finish after the app was stopped; it must
+                // not undo the re-lock.
+                isUnlocked = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                 // The session keys work only while the phone is unlocked (#28),
                 // so an expiry alarm that fired while it was locked did nothing:
                 // erase what expired since, and re-arm the alarms.
                 sessionRepository.sweepExpired()
                 sessionRepository.rescheduleAll()
             },
-            eraseSessions = sessionRepository::resetForNewPin,
+            eraseSessions = eraseSessions,
         )
         return
     }
 
-    val splitViewModel: SplitViewModel = viewModel()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
@@ -216,6 +226,7 @@ fun S4App() {
             composable(Routes.PIN_MANAGE) {
                 PinManagementScreen(
                     repository = pinRepository,
+                    eraseSessions = eraseSessions,
                     onBack = { navController.popBackStack() },
                 )
             }

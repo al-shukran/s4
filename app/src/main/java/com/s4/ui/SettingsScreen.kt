@@ -166,9 +166,8 @@ fun SettingsScreen(
                     sessions.forEach { session ->
                         SessionRow(
                             session = session,
-                            onOpen = {
-                                if (pinRepository.isPinSet()) pinCheckCode = session.code else openSession(session.code)
-                            },
+                            // Always behind the PIN, even with no PIN record on disk.
+                            onOpen = { pinCheckCode = session.code },
                             onErase = { wipeCode = session.code },
                         )
                     }

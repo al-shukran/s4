@@ -194,13 +194,8 @@ fun SplitResultScreen(
         if (savedCode == null) {
             TextButton(
                 onClick = {
-                    if (session != null) {
-                        if (pinRepository.isPinSet()) {
-                            showSavePinDialog = true
-                        } else {
-                            saveSession(session)
-                        }
-                    }
+                    // Always behind the PIN, even with no PIN record on disk.
+                    if (session != null) showSavePinDialog = true
                 },
                 enabled  = session != null && !isSaving,
                 modifier = Modifier
