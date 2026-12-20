@@ -16,6 +16,7 @@
 
 package com.s4.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,10 +25,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,16 +46,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.s4.R
 import com.s4.bip39.Bip39
@@ -61,6 +85,7 @@ import com.s4.ui.components.ClearAirDialog
 import com.s4.ui.components.ClearAirField
 import com.s4.ui.components.FingerprintLine
 import com.s4.ui.components.S4HeaderBar
+import com.s4.ui.components.ShareWords
 import com.s4.ui.components.StopSlider
 import com.s4.ui.components.TextAction
 import com.s4.ui.pin.PinVerifyDialog
@@ -87,7 +112,8 @@ fun SplitScreen(
     // Seed/entropy/passphrase fields use plain `remember` (not `rememberSaveable`)
     // so the secret text is never written to system-managed saved-state bundles,
     // which can land on disk and survive process death.
-    var mnemonic by remember { mutableStateOf(TextFieldValue("")) }
+    var seed by remember { mutableStateOf(SeedEntry()) }
+    var wordField by remember { mutableStateOf(TextFieldValue("")) }
     var entropyHex by remember { mutableStateOf("") }
     var passphrase by remember { mutableStateOf("") }
     var passphraseVisible by rememberSaveable { mutableStateOf(false) }
@@ -141,14 +167,17 @@ fun SplitScreen(
         }
     }
 
-    val validationError = remember(inputMode, mnemonic.text, entropyHex) {
-        validateSecretInput(inputMode, mnemonic.text, entropyHex)
+    val validationError = remember(inputMode, seed, entropyHex) {
+        validateSecretInput(inputMode, seed.phrase, entropyHex)
     }
-    val hasInput = if (inputMode == SecretInputMode.MNEMONIC) mnemonic.text.isNotBlank() else entropyHex.isNotBlank()
-    val showError = validationError != null && hasInput
+    // The seed phrase card shows its own help line; this is the entropy field's.
+    val showError = validationError != null && inputMode == SecretInputMode.ENTROPY_HEX && entropyHex.isNotBlank()
+    // Split takes only the words in the grid: not while a word is still in the Word field.
+    val canSplit = validationError == null &&
+        (inputMode == SecretInputMode.ENTROPY_HEX || (seed.editing == null && wordField.text.isBlank()))
 
-    val fingerprint = remember(inputMode, mnemonic.text, entropyHex, passphrase) {
-        computeFingerprint(inputMode, mnemonic.text, entropyHex, passphrase)
+    val fingerprint = remember(inputMode, seed, entropyHex, passphrase) {
+        computeFingerprint(inputMode, seed.phrase, entropyHex, passphrase)
     }
 
     Column(
@@ -171,12 +200,13 @@ fun SplitScreen(
 
             SecretInputSection(
                 inputMode         = inputMode,
-                mnemonic          = mnemonic,
+                seed              = seed,
+                wordField         = wordField,
                 entropyHex        = entropyHex,
                 showError         = showError,
                 validationError   = validationError,
                 onInputModeChange = { inputModeName = it.name },
-                onMnemonicChange  = { mnemonic = it },
+                onSeedChange      = { entry, field -> seed = entry; wordField = field },
                 onEntropyHexChange = { entropyHex = it },
             )
 
@@ -213,10 +243,10 @@ fun SplitScreen(
                     label        = stringResource(R.string.split_into, shareCount),
                     loadingLabel = stringResource(R.string.splitting),
                     busy         = busy,
-                    enabled      = validationError == null,
+                    enabled      = canSplit,
                     onClick      = {
-                        if (validationError == null) {
-                            val words = decodeWords(inputMode, mnemonic.text, entropyHex)
+                        if (canSplit) {
+                            val words = decodeWords(inputMode, seed.phrase, entropyHex)
                             viewModel.split(
                                 params             = SplitParams(threshold, shareCount),
                                 words              = words,
@@ -305,22 +335,22 @@ fun SplitScreen(
 @Composable
 private fun SecretInputSection(
     inputMode: SecretInputMode,
-    mnemonic: TextFieldValue,
+    seed: SeedEntry,
+    wordField: TextFieldValue,
     entropyHex: String,
     showError: Boolean,
     validationError: String?,
     onInputModeChange: (SecretInputMode) -> Unit,
-    onMnemonicChange: (TextFieldValue) -> Unit,
+    onSeedChange: (SeedEntry, TextFieldValue) -> Unit,
     onEntropyHexChange: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val entropyLabel = stringResource(R.string.entropy_label)
         when (inputMode) {
-            SecretInputMode.MNEMONIC -> MnemonicInput(
-                value          = mnemonic,
-                onValueChange  = onMnemonicChange,
-                showError      = showError,
-                validationError = validationError,
+            SecretInputMode.MNEMONIC -> SeedPhraseCard(
+                entry    = seed,
+                field    = wordField,
+                onChange = onSeedChange,
             )
 
             SecretInputMode.ENTROPY_HEX -> ClearAirField(
@@ -440,65 +470,178 @@ private fun ShareConfigSection(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MnemonicInput
+// SeedPhraseCard
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Mnemonic field with live BIP-39 word suggestions while typing. */
+/**
+ * The seed phrase typed one word at a time (Clear Air D6): a numbered grid of
+ * the committed words, one Word N field, BIP-39 suggestions for the word in
+ * the field, and a help line. The grid and the field stay out of the
+ * accessibility tree (#26); Fix word N is the accessible way to load a word back.
+ */
 @Composable
-private fun MnemonicInput(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    showError: Boolean,
-    validationError: String?,
+private fun SeedPhraseCard(
+    entry: SeedEntry,
+    field: TextFieldValue,
+    onChange: (SeedEntry, TextFieldValue) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val typedCount = remember(value.text) {
-            value.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
-        }
+    val colors = S4Theme.colors
+    val n = entry.words.size
+    val help = remember(entry) { seedHelp(entry) }
+    val focus = remember { FocusRequester() }
+    val set: (Pair<SeedEntry, String>) -> Unit = { (e, text) -> onChange(e, TextFieldValue(text, TextRange(text.length))) }
+    val fix: (Int) -> Unit = { index -> set(entry.fix(index, field.text)) }
+
+    // A word loaded back is edited at once: the field takes the focus.
+    LaunchedEffect(entry.editing) {
+        if (entry.editing != null) runCatching { focus.requestFocus() }
+    }
+
+    SectionCard(edge = BorderStroke(1.5.dp, colors.edge), spacing = 0.dp) {
         val seedLabel = stringResource(R.string.seed_phrase_label)
-        val cursor = value.selection.end
-        val currentWord = remember(value.text, cursor) { currentTypedWord(value.text, cursor) }
-        val suggestions = remember(currentWord) {
-            if (currentWord.isEmpty()) emptyList()
-            else Bip39.words.filter { it.startsWith(currentWord) }.take(4)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 32.dp)
+                .semantics(mergeDescendants = true) { heading() },
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(seedLabel, style = S4Type.rowTitle, color = colors.ink, modifier = Modifier.weight(1f))
+            if (n > 0) {
+                Text(pluralStringResource(R.plurals.seed_word_count, n, n), style = S4Type.meta, color = colors.ink2)
+            }
         }
 
-        ClearAirField(
-            value          = value,
-            onValueChange  = onValueChange,
-            label          = seedLabel,
-            placeholder    = stringResource(R.string.seed_phrase_placeholder),
-            supportingText = if (showError) validationError.orEmpty()
-                else pluralStringResource(R.plurals.words_typed, typedCount, typedCount),
-            isError  = showError,
-            singleLine = false,
-            minLines = 3,
-            keyboardOptions = SecretKeyboardOptions,
-            modifier = Modifier
-                .secretInputSemantics(stringResource(R.string.secret_hidden_format, seedLabel))
-                .fillMaxWidth()
-                .testTag("seedInput"),
-        )
+        if (n > 0) {
+            Spacer(Modifier.height(12.dp))
+            ShareWords(
+                words = entry.words,
+                identifierCount = 0,
+                unknown = entry.firstUnknown,
+                editing = entry.editing,
+                onWordTap = fix,
+                modifier = Modifier.clearAndSetSemantics {}.testTag("seedWords"),
+            )
+        }
 
-        if (suggestions.isNotEmpty()) {
-            Row(
-                modifier              = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                suggestions.forEach { word ->
-                    val completed = completeWord(value.text, cursor, word)
-                    SuggestionChip(
-                        word    = word,
-                        onClick = {
-                            onValueChange(
-                                TextFieldValue(completed.text, selection = TextRange(completed.cursor)),
-                            )
-                        },
-                    )
+        if (entry.showsField) {
+            Spacer(Modifier.height(12.dp))
+            val wordLabel = stringResource(R.string.word_label, (entry.editing ?: n) + 1)
+            ClearAirField(
+                value = field,
+                onValueChange = { value ->
+                    val (next, text) = entry.onFieldText(value.text)
+                    if (next == entry && text == value.text) onChange(entry, value)
+                    else onChange(next, TextFieldValue(text, TextRange(text.length)))
+                },
+                label = wordLabel,
+                singleLine = true,
+                keyboardOptions = SecretKeyboardOptions.copy(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { set(entry.commit(field.text) to "") }),
+                modifier = Modifier
+                    .secretInputSemantics(stringResource(R.string.secret_hidden_format, wordLabel))
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+                    // Backspace in an empty field pulls the previous word back.
+                    .onPreviewKeyEvent { event ->
+                        val pull = event.key == Key.Backspace && event.type == KeyEventType.KeyDown && field.text.isEmpty()
+                        pull && entry.pullBack()?.also(set) != null
+                    }
+                    .testTag("seedInput"),
+            )
+
+            val typed = field.text.trim().lowercase()
+            val suggestions = remember(typed) {
+                if (typed.isEmpty()) emptyList() else Bip39.words.filter { it.startsWith(typed) }.take(4)
+            }
+            if (suggestions.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                // The row runs on to the card's outline, which clips it: a chip cut there shows the row scrolls.
+                Row(
+                    modifier = Modifier
+                        .bleedEnd(16.dp)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 6.dp, bottom = 6.dp, end = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    suggestions.forEach { word ->
+                        SuggestionChip(word = word, onClick = { set(entry.commit(word) to "") })
+                    }
                 }
             }
         }
+
+        Spacer(Modifier.height(8.dp))
+        SeedHelpLine(help)
+
+        if (help is SeedHelp.Unknown) {
+            TextAction(
+                label = stringResource(R.string.fix_word, help.number),
+                onClick = { fix(help.number - 1) },
+                // The label lines up with the text above it, and the button's own
+                // padding takes 8 dp of the card's bottom padding.
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val p = measurable.measure(constraints)
+                        layout(p.width, p.height - 8.dp.roundToPx()) { p.place(-12.dp.roundToPx(), 0) }
+                    }
+                    .testTag("fixWord"),
+            )
+        }
     }
+}
+
+/** The help line under the seed phrase: rose with the error glyph for an unknown word or a bad checksum. */
+@Composable
+private fun SeedHelpLine(help: SeedHelp) {
+    val colors = S4Theme.colors
+    val text = when (help) {
+        SeedHelp.Start -> stringResource(R.string.split_help_start)
+        SeedHelp.Lengths -> stringResource(R.string.split_help_lengths)
+        is SeedHelp.NotLength -> pluralStringResource(R.plurals.split_help_not_length, help.count, help.count)
+        is SeedHelp.LengthOk -> pluralStringResource(R.plurals.split_help_length_ok, help.count, help.count)
+        SeedHelp.Checksum -> stringResource(R.string.split_help_checksum)
+        is SeedHelp.Unknown -> stringResource(R.string.split_help_unknown, help.number, help.word)
+        is SeedHelp.Editing -> stringResource(R.string.split_help_editing, help.number)
+    }
+    // The unknown word is drawn, but never put in the accessibility tree (#26).
+    val spoken = if (help is SeedHelp.Unknown) stringResource(R.string.split_help_unknown_spoken, help.number) else text
+    val error = help is SeedHelp.Unknown || help == SeedHelp.Checksum
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                liveRegion = LiveRegionMode.Polite
+            }
+            .testTag("seedHelp"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (error) {
+            Icon(
+                imageVector = Icons.Outlined.ErrorOutline,
+                contentDescription = null,
+                tint = colors.rose,
+                modifier = Modifier.padding(top = 1.dp).size(16.dp),
+            )
+        }
+        Text(
+            text,
+            style = S4Type.small,
+            color = if (error) colors.rose else colors.ink2,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
+
+/** Lets the content run [extra] past the end of its parent, which clips it. */
+private fun Modifier.bleedEnd(extra: Dp): Modifier = layout { measurable, constraints ->
+    val more = extra.roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + more else constraints.maxWidth),
+    )
+    layout(minOf(placeable.width, constraints.maxWidth), placeable.height) { placeable.placeRelative(0, 0) }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

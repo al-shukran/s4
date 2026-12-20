@@ -17,11 +17,14 @@
 package com.s4.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +32,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
@@ -67,9 +74,21 @@ internal fun wordColumns(available: Dp, cell: Dp, gap: Dp): Int =
  * fixed place while it is copied by hand. The grid is drawing only: it offers
  * nothing to accessibility services, and the caller gives the node around it
  * the share's text or hides it.
+ *
+ * For word entry, [unknown] marks a word that is not in the wordlist (rose,
+ * outlined, wavy underline), [editing] the word loaded back into the Word
+ * field, and [onWordTap] makes each cell a touch target. The tap has no
+ * accessibility action, so a service cannot load a word through the tree.
  */
 @Composable
-fun ShareWords(words: List<String>, identifierCount: Int, modifier: Modifier = Modifier) {
+fun ShareWords(
+    words: List<String>,
+    identifierCount: Int,
+    modifier: Modifier = Modifier,
+    unknown: Int? = null,
+    editing: Int? = null,
+    onWordTap: ((Int) -> Unit)? = null,
+) {
     val colors = S4Theme.colors
     val wordWidth = with(LocalDensity.current) { (S4Type.word.fontSize.value * MONO_ADVANCE_EM * LONGEST_WORD).sp.toDp() }
     val indexWidth = with(LocalDensity.current) { (S4Type.wordIndex.fontSize.value * MONO_ADVANCE_EM * 2).sp.toDp() }
@@ -81,30 +100,52 @@ fun ShareWords(words: List<String>, identifierCount: Int, modifier: Modifier = M
             words.withIndex().chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEach { (i, word) ->
+                        val bad = i == unknown
+                        val shape = MaterialTheme.shapes.small
                         Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .background(
-                                    if (i < identifierCount) colors.raised else Color.Transparent,
-                                    MaterialTheme.shapes.small,
+                                    when {
+                                        bad -> colors.roseWash
+                                        i < identifierCount || i == editing -> colors.raised
+                                        else -> Color.Transparent
+                                    },
+                                    shape,
                                 )
-                                .padding(4.dp),
+                                .then(
+                                    when {
+                                        bad -> Modifier.border(1.5.dp, colors.rose, shape)
+                                        i == editing -> Modifier.border(2.dp, colors.ink, shape)
+                                        else -> Modifier
+                                    },
+                                )
+                                .then(
+                                    if (onWordTap == null) Modifier
+                                    else Modifier.pointerInput(i) { detectTapGestures { onWordTap(i) } },
+                                )
+                                // An unknown word keeps 2 dp more below it for its underline.
+                                .padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = if (bad) 6.dp else 4.dp)
+                                // The word's full 22 sp line: Compose trims a single line's leading.
+                                .heightIn(min = with(LocalDensity.current) { S4Type.word.lineHeight.toDp() }),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = "${i + 1}",
                                 style = S4Type.wordIndex,
-                                color = colors.ink2,
+                                color = if (bad) colors.rose else colors.ink2,
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.widthIn(min = indexWidth).clearAndSetSemantics {},
                             )
                             Text(
                                 text = word,
                                 style = S4Type.word,
-                                color = colors.ink,
+                                color = if (bad) colors.rose else colors.ink,
                                 softWrap = false,
-                                modifier = Modifier.clearAndSetSemantics {},
+                                modifier = Modifier
+                                    .clearAndSetSemantics {}
+                                    .then(if (bad) Modifier.wavyUnderline(colors.rose) else Modifier),
                             )
                         }
                     }
@@ -113,4 +154,23 @@ fun ShareWords(words: List<String>, identifierCount: Int, modifier: Modifier = M
             }
         }
     }
+}
+
+/** A rose wavy line under an unknown word: a cue besides colour (1.5 dp, 4 dp below the text). */
+private fun Modifier.wavyUnderline(color: Color): Modifier = drawBehind {
+    val stroke = 1.5.dp.toPx()
+    val wave = 4.dp.toPx()
+    val amp = 1.dp.toPx()
+    val y = size.height + 1.dp.toPx()
+    val path = Path().apply {
+        moveTo(0f, y)
+        var x = 0f
+        var up = true
+        while (x < size.width) {
+            quadraticTo(x + wave / 2, if (up) y - amp * 2 else y + amp * 2, x + wave, y)
+            x += wave
+            up = !up
+        }
+    }
+    drawPath(path, color, style = Stroke(width = stroke))
 }
