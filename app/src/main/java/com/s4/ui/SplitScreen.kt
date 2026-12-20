@@ -340,7 +340,6 @@ private fun SecretInputSection(
     onEntropyHexChange: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        var entropyRevealed by remember { mutableStateOf(false) }
         val entropyLabel = stringResource(R.string.entropy_label)
         when (inputMode) {
             SecretInputMode.MNEMONIC -> MnemonicInput(
@@ -367,12 +366,7 @@ private fun SecretInputSection(
                 shape      = MaterialTheme.shapes.small,
                 colors     = s4TextFieldColors(),
                 modifier   = Modifier
-                    .secretInputSemantics(
-                        revealed    = entropyRevealed,
-                        description = stringResource(R.string.secret_hidden_format, entropyLabel),
-                        revealLabel = stringResource(R.string.show),
-                        onReveal    = { entropyRevealed = true },
-                    )
+                    .secretInputSemantics(stringResource(R.string.secret_hidden_format, entropyLabel))
                     .fillMaxWidth()
                     .testTag("entropyInput"),
             )
@@ -440,16 +434,19 @@ private fun PassphraseDetailSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
+        val locationLabel = stringResource(R.string.passphrase_location_label)
         OutlinedTextField(
             value           = passphraseLocation,
             onValueChange   = onPassphraseLocationChange,
-            label           = { Text(stringResource(R.string.passphrase_location_label)) },
+            label           = { Text(locationLabel) },
             placeholder     = { Text(stringResource(R.string.passphrase_location_placeholder)) },
             singleLine      = true,
             keyboardOptions = SecretKeyboardOptions,
             shape           = MaterialTheme.shapes.small,
             colors          = s4TextFieldColors(),
-            modifier        = Modifier.fillMaxWidth(),
+            modifier        = Modifier
+                .secretInputSemantics(stringResource(R.string.secret_hidden_format, locationLabel))
+                .fillMaxWidth(),
         )
     }
 }
@@ -512,7 +509,6 @@ private fun MnemonicInput(
         val typedCount = remember(value.text) {
             value.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
         }
-        var revealed by remember { mutableStateOf(false) }
         val seedLabel = stringResource(R.string.seed_phrase_label)
         val cursor = value.selection.end
         val currentWord = remember(value.text, cursor) { currentTypedWord(value.text, cursor) }
@@ -538,12 +534,7 @@ private fun MnemonicInput(
             shape    = MaterialTheme.shapes.small,
             colors   = s4TextFieldColors(),
             modifier = Modifier
-                .secretInputSemantics(
-                    revealed    = revealed,
-                    description = stringResource(R.string.secret_hidden_format, seedLabel),
-                    revealLabel = stringResource(R.string.show),
-                    onReveal    = { revealed = true },
-                )
+                .secretInputSemantics(stringResource(R.string.secret_hidden_format, seedLabel))
                 .fillMaxWidth()
                 .testTag("seedInput"),
         )

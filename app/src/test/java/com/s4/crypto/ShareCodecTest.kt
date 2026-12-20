@@ -16,6 +16,7 @@
 
 package com.s4.crypto
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -115,6 +116,20 @@ class ShareCodecTest {
     fun fromHex_rejectsOddLength() {
         assertThrows(IllegalArgumentException::class.java) {
             ShareCodec.fromHex("abc")
+        }
+    }
+
+    /** A message is shown on screen and read by accessibility services (#26). */
+    @Test
+    fun errorsDoNotRepeatTheInput() {
+        for (bad in listOf<() -> Unit>(
+            { ShareCodec.fromHex("feedfacecafeg0") },
+            { ShareCodec.decode("feedfacecafe") },
+            { ShareCodec.decode("feedfacecafe:00") },
+            { ShareCodec.decode("7:") },
+        )) {
+            val message = assertThrows(IllegalArgumentException::class.java) { bad() }.message.orEmpty()
+            assertFalse(message, "feedfacecafe" in message || "7:" in message)
         }
     }
 

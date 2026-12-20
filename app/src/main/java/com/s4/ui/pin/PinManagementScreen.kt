@@ -16,6 +16,9 @@
 
 package com.s4.ui.pin
 
+import com.s4.ui.secretInputSemantics
+import com.s4.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -129,6 +132,8 @@ fun PinManagementScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // Masking hides the digits on screen only (#26).
+                val pinHidden = stringResource(R.string.secret_hidden_format, "PIN")
                 OutlinedTextField(
                     value = newPinText,
                     onValueChange = { input ->
@@ -141,7 +146,7 @@ fun PinManagementScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
                     isError = errorMessage.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.secretInputSemantics(pinHidden).fillMaxWidth(),
                 )
 
                 OutlinedTextField(
@@ -156,7 +161,7 @@ fun PinManagementScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
                     isError = errorMessage.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.secretInputSemantics(pinHidden).fillMaxWidth(),
                 )
 
                 ErrorBanner(errorMessage)

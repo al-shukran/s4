@@ -17,6 +17,8 @@ package com.s4.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -30,8 +32,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.s4.MainActivity
@@ -74,6 +76,7 @@ class SecretSemanticsTest {
         composeRule.onAllNodesWithText("Enter PIN")[1].performTextReplacement("123456")
         composeRule.onNodeWithText("Unlock").performClick()
         waitUntil { composeRule.onAllNodesWithText("Split a wallet", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        showTreeToTheTest()
     }
 
     @Test
@@ -133,10 +136,98 @@ class SecretSemanticsTest {
         assertTrue("the masked passphrase reaches the tree", exposedStrings().none { it.contains(passphrase) })
     }
 
+    @Test
+    fun noAccessibilityClickRevealsASecret() {
+        composeRule.onNodeWithTag("seedInput").performTextReplacement(mnemonic)
+        composeRule.onNodeWithTag("confirmButton").performScrollTo().performClick()
+        waitUntil { composeRule.onAllNodesWithText("Seed shares", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("Copy all").performScrollTo().performClick()
+        composeRule.onNodeWithTag("confirmClipboardCopy").performClick()
+        composeRule.waitForIdle()
+        val shares = readClipboardLines()
+        composeRule.onNodeWithTag("share_1").performScrollTo()
+        composeRule.waitForIdle()
+
+        // What a service that drives the screen can do: click every hidden node.
+        var clicked = 0
+        fun clickHidden(info: AccessibilityNodeInfo?) {
+            if (info == null) return
+            if (info.contentDescription?.endsWith(", hidden") == true) {
+                info.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                clicked++
+            }
+            for (i in 0 until info.childCount) clickHidden(info.getChild(i))
+        }
+        // The platform tree is published a moment after the screen is drawn.
+        waitUntil {
+            clickHidden(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)
+            clicked > 0
+        }
+        Thread.sleep(500)
+
+        shares.forEachIndexed { i, share -> assertHidden("share ${i + 1}", share, skip = 4) }
+        assertTrue(
+            "a hidden share must offer no click action",
+            SemanticsActions.OnClick !in composeRule.onNodeWithTag("share_1").fetchSemanticsNode().config,
+        )
+    }
+
+    @Test
+    fun typedWordsAndErrorsDoNotRepeatTheSecret() {
+        composeRule.onNodeWithTag("seedInput").performTextReplacement("abandon amount liar")
+        assertAbsent("a suggestion repeats the typed word", "liar")
+
+        composeRule.onNodeWithTag("seedInput").performTextReplacement(mnemonic.replace("unaware", "qwzx"))
+        assertAbsent("the error repeats the typed word", "qwzx")
+
+        composeRule.onNodeWithTag("toggleInputMode").performScrollTo().performClick()
+        composeRule.onNodeWithTag("entropyInput").performTextReplacement("0f1e2d3c4b5a69788796a5b4c3d2e1fg")
+        assertAbsent("the error repeats the entropy", "0f1e2d3c4b5a69788796a5b4c3d2e1fg")
+
+        composeRule.onNodeWithTag("tabRestore").performClick()
+        composeRule.onNodeWithTag("sharesInput").performTextReplacement("academic acid")
+        assertAbsent("a suggestion repeats the typed share word", "acid")
+    }
+
+    @Test
+    fun passphraseLocationAndPinStayOutOfTheTree() {
+        composeRule.onNodeWithTag("passphraseField").performScrollTo().performTextReplacement("p")
+        composeRule.onNodeWithText("keeping the passphrase", substring = true).performScrollTo()
+            .performTextReplacement("under the zinnia pot")
+        assertAbsent("the passphrase location is exposed", "zinnia")
+
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        showTreeToTheTest()
+        waitUntil { composeRule.onAllNodesWithText("Enter PIN").fetchSemanticsNodes().size > 1 }
+        composeRule.onAllNodesWithText("Enter PIN")[1].performTextReplacement("987654")
+        assertAbsent("the PIN is exposed", "987654")
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────
 
+    /**
+     * On Android 14+ the window hides itself from services that are not
+     * accessibility tools, the test's own connection included. The secrets
+     * must stay hidden from a tool too, so the mark is lifted here.
+     */
+    private fun showTreeToTheTest() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            composeRule.runOnUiThread {
+                composeRule.activity.window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_NO)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun assertAbsent(what: String, secret: String) {
+        val word = Regex("\\b${Regex.escape(secret)}\\b")
+        val leak = exposedStrings().firstOrNull { word.containsMatchIn(it) }
+        assertTrue("$what ('$leak')", leak == null)
+    }
+
     private fun reveal(tag: String) {
-        composeRule.onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag(tag).performScrollTo().performClick()
         composeRule.waitForIdle()
     }
 
@@ -171,8 +262,13 @@ class SecretSemanticsTest {
 
         fun walkInfo(info: AccessibilityNodeInfo?) {
             if (info == null) return
-            listOf(info.text, info.contentDescription, info.hintText, info.stateDescription, info.tooltipText)
-                .filterNotNull().forEach { out += it.toString() }
+            listOfNotNull(
+                info.text,
+                info.contentDescription,
+                info.hintText,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.tooltipText else null,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) info.stateDescription else null,
+            ).forEach { out += it.toString() }
             for (i in 0 until info.childCount) walkInfo(info.getChild(i))
         }
         walkInfo(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)

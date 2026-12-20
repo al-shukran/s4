@@ -98,9 +98,9 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
                 modifier = Modifier
                     .testTag("guideText")
                     .secretSemantics(
-                        revealed    = guideRevealed,
+                        // The generic guide is a blank template.
+                        revealed    = session == null || guideRevealed,
                         description = stringResource(R.string.secret_hidden_format, guideLabel),
-                        revealLabel = stringResource(R.string.show),
                         onReveal    = { guideRevealed = true },
                     ),
             )

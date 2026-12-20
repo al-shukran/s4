@@ -351,7 +351,6 @@ private fun ShareCard(index: Int, mnemonic: String) {
                         .secretSemantics(
                             revealed    = revealed,
                             description = stringResource(R.string.secret_hidden_format, label),
-                            revealLabel = stringResource(R.string.show),
                             onReveal    = { revealed = true },
                         ),
                 )

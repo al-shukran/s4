@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -429,24 +428,22 @@ class SplitRestoreFlowTest {
     /** The guide text stays out of the accessibility tree until revealed (#26). */
     private fun revealGuide() {
         waitUntil { composeRule.onAllNodesWithTag("guideText").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithTag("guideText").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("guideText").performScrollTo().performClick()
         composeRule.waitForIdle()
     }
 
     /** Recovered words stay out of the accessibility tree until revealed (#26). */
     private fun revealRecoveredWords() {
         waitUntil { composeRule.onAllNodesWithTag("recoveredWords").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithTag("recoveredWords").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("recoveredWords").performScrollTo().performClick()
         composeRule.waitForIdle()
     }
 
     /** All 33-word SLIP-39 share phrases currently on screen, in order, each revealed first (#26). */
     private fun readSharePhrases(): List<String> {
-        composeRule.onAllNodes(hasTestTagPrefix("share_")).fetchSemanticsNodes().forEach { node ->
-            node.config.getOrNull(SemanticsActions.OnClick)?.action?.let { reveal ->
-                composeRule.runOnIdle { reveal() }
-            }
-        }
+        val tags = composeRule.onAllNodes(hasTestTagPrefix("share_")).fetchSemanticsNodes()
+            .map { it.config[SemanticsProperties.TestTag] }
+        tags.forEach { composeRule.onNodeWithTag(it).performScrollTo().performClick() }
         composeRule.waitForIdle()
         val phrases = mutableListOf<String>()
         composeRule.onAllNodes(hasText(" ", substring = true))

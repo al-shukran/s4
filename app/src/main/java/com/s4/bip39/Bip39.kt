@@ -77,7 +77,7 @@ object Bip39 {
         val bits = BitSet(totalBits)
         for (w in words.indices) {
             val index = wordToIndex[words[w].trim().lowercase()]
-                ?: throw IllegalArgumentException("word ${w + 1} ('${words[w]}') is not in the BIP-39 wordlist")
+                ?: throw IllegalArgumentException("word ${w + 1} is not in the BIP-39 wordlist")
             for (b in 0 until WORD_BITS) {
                 if (index and (1 shl (WORD_BITS - 1 - b)) != 0) {
                     bits.set(w * WORD_BITS + b)

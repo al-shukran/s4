@@ -153,7 +153,6 @@ fun RestoreScreen(
                         .secretSemantics(
                             revealed    = wordsRevealed,
                             description = stringResource(R.string.secret_hidden_format, recoveredLabel),
-                            revealLabel = stringResource(R.string.show),
                             onReveal    = { wordsRevealed = true },
                         ),
                 )
@@ -257,7 +256,6 @@ private fun ShareInput(value: String, onValueChange: (String) -> Unit) {
         val typedCount = remember(value) {
             value.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
         }
-        var revealed by remember { mutableStateOf(false) }
         val sharesLabel = stringResource(R.string.shares_label)
         val cursor = textFieldValue.selection.end
         val currentWord = remember(value, cursor) { currentTypedWord(value, cursor) }
@@ -284,12 +282,7 @@ private fun ShareInput(value: String, onValueChange: (String) -> Unit) {
             shape          = MaterialTheme.shapes.small,
             colors         = s4TextFieldColors(),
             modifier       = Modifier
-                .secretInputSemantics(
-                    revealed    = revealed,
-                    description = stringResource(R.string.secret_hidden_format, sharesLabel),
-                    revealLabel = stringResource(R.string.show),
-                    onReveal    = { revealed = true },
-                )
+                .secretInputSemantics(stringResource(R.string.secret_hidden_format, sharesLabel))
                 .fillMaxWidth()
                 .testTag("sharesInput"),
         )
