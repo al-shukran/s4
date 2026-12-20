@@ -64,7 +64,8 @@ fun AuthPinScreen(
     /** Erases saved stamping sessions; run before a PIN is set without the old one. */
     eraseSessions: () -> Boolean,
 ) {
-    val isSetupMode = !repository.isPinSet()
+    var pinSet by remember { mutableStateOf(repository.isPinSet()) }
+    val isSetupMode = !pinSet
     var reProvisionMode by remember { mutableStateOf(false) }
     val inSetupMode = isSetupMode || reProvisionMode
     val pinUnreadable = !inSetupMode && !repository.isPinUsable()
@@ -239,6 +240,12 @@ fun AuthPinScreen(
                                 }
                                 isSubmitting = false
                                 if (saved) {
+                                    // The gate stays up if the app was stopped
+                                    // meanwhile; it must then ask for this PIN.
+                                    pinSet = true
+                                    reProvisionMode = false
+                                    pinText = ""
+                                    confirmPinText = ""
                                     onAuthenticated()
                                 } else {
                                     errorMessage = "Could not save PIN. Please try again."

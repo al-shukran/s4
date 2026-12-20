@@ -32,6 +32,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -326,6 +328,156 @@ class StampFlowInstrumentedTest {
 
         composeRule.onNodeWithText("Share 1").assertDoesNotExist()
         composeRule.onNodeWithText("SAVED STAMPING SESSIONS").assertExists()
+    }
+
+    // --- a missing PIN record never opens or keeps saved sessions ---
+
+    /** Removes the PIN record from disk while the app is unlocked. */
+    private fun removePinRecord() {
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("s4_secure_prefs", Context.MODE_PRIVATE)
+            .edit().remove("pin_record").commit()
+    }
+
+    private fun waitForNoSessions() {
+        val deadline = System.currentTimeMillis() + 15_000
+        while (savedCodesFromPrefs().isNotEmpty() && System.currentTimeMillis() < deadline) {
+            composeRule.waitForIdle()
+            Thread.sleep(100)
+        }
+    }
+
+    @Test
+    fun missingPinRecord_settingsOpenStillAsksForThePin() {
+        splitAndSave()
+        composeRule.onNodeWithText("Done").performScrollTo().performClick()
+        waitForText("Split a wallet", substring = true)
+        removePinRecord()
+
+        composeRule.onNodeWithTag("settingsButton").performScrollTo().performClick()
+        waitForText("SAVED STAMPING SESSIONS")
+        composeRule.onNodeWithText("Open").performClick()
+
+        waitForText("Confirm your PIN")
+        composeRule.onNodeWithText("Share 1").assertDoesNotExist()
+    }
+
+    @Test
+    fun missingPinRecord_resumeByCodeStillAsksForThePin() {
+        val code = splitAndSave()
+        composeRule.onNodeWithText("Done").performScrollTo().performClick()
+        waitForText("Split a wallet", substring = true)
+        removePinRecord()
+
+        composeRule.onNodeWithTag("resumeButton").performScrollTo().performClick()
+        waitForText("Resume a stamped session", substring = true)
+        composeRule.onNodeWithTag("resumeCodeInput").performTextReplacement(code)
+        composeRule.onNodeWithTag("resumeSubmit").performClick()
+
+        waitForText("Enter your PIN", substring = true)
+        composeRule.onNodeWithText("Share 1").assertDoesNotExist()
+    }
+
+    @Test
+    fun missingPinRecord_savingStillAsksForThePin() {
+        composeRule.onNodeWithTag("seedInput").performTextReplacement(mnemonic24)
+        composeRule.onNodeWithTag("confirmButton").performScrollTo().assertIsEnabled().performClick()
+        waitForText("Seed shares", substring = true)
+        removePinRecord()
+
+        composeRule.onNodeWithTag("saveForStamping").performScrollTo().performClick()
+
+        waitForText("Enter your PIN", substring = true)
+        assertTrue(savedCodesFromPrefs().isEmpty())
+    }
+
+    @Test
+    fun missingPinRecord_settingsCannotSetAPinDuringALockout() {
+        splitAndSave()
+        composeRule.onNodeWithText("Done").performScrollTo().performClick()
+        waitForText("Split a wallet", substring = true)
+        composeRule.onNodeWithTag("settingsButton").performScrollTo().performClick()
+        waitForText("SAVED STAMPING SESSIONS")
+        val repository = PinRepository(InstrumentationRegistry.getInstrumentation().targetContext)
+        repository.setPinLockoutUntil(repository.getMonotonicNow() + 600_000L)
+        removePinRecord()
+        composeRule.onNodeWithText("Change PIN").performScrollTo().performClick()
+        waitForText("Confirm new PIN")
+
+        val fields = composeRule.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("654321")
+        fields[1].performTextReplacement("654321")
+        composeRule.onNode(hasText("Set PIN") and hasClickAction()).performScrollTo().performClick()
+
+        waitForText("PIN locked", substring = true)
+        assertFalse(repository.isPinSet())
+        assertEquals("saved sessions stay until a PIN is set", 1, savedCodesFromPrefs().size)
+    }
+
+    @Test
+    fun aPinSetFinishingAfterBackgroundingDoesNotUnlock() {
+        splitAndSave()
+        removePinRecord()
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        waitForText("Create PIN", substring = true)
+        val fields = composeRule.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("654321")
+        fields[1].performTextReplacement("654321")
+        val button = composeRule.onNode(hasText("Set PIN & Continue") and hasClickAction()).performScrollTo()
+
+        // The app is stopped while the PIN is still being hashed.
+        button.performClick()
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        Thread.sleep(5_000)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+
+        waitForText("Enter PIN", substring = true)
+        assertTrue(composeRule.onAllNodesWithText("Seed shares", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun missingPinRecord_relocks_andTheNewPinErasesSavedSessions() {
+        splitAndSave()
+        removePinRecord()
+
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        waitForText("Create PIN", substring = true)
+        assertTrue(
+            "the shares must be hidden while no PIN is set",
+            composeRule.onAllNodesWithText("Seed shares", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
+        val fields = composeRule.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("654321")
+        fields[1].performTextReplacement("654321")
+        composeRule.onNode(hasText("Set PIN & Continue") and hasClickAction()).performScrollTo().performClick()
+        waitForNoSessions()
+
+        assertTrue("a PIN set without the old one must erase saved sessions", savedCodesFromPrefs().isEmpty())
+        // The session erased from disk must not come back from memory.
+        waitForText("Seed shares", substring = true)
+        composeRule.onNodeWithText("Share 1").assertDoesNotExist()
+    }
+
+    @Test
+    fun missingPinRecord_settingANewPinInSettingsErasesSavedSessions() {
+        splitAndSave()
+        composeRule.onNodeWithText("Done").performScrollTo().performClick()
+        waitForText("Split a wallet", substring = true)
+        composeRule.onNodeWithTag("settingsButton").performScrollTo().performClick()
+        waitForText("SAVED STAMPING SESSIONS")
+        removePinRecord()
+        composeRule.onNodeWithText("Change PIN").performScrollTo().performClick()
+        waitForText("Confirm new PIN")
+
+        val fields = composeRule.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("654321")
+        fields[1].performTextReplacement("654321")
+        composeRule.onNode(hasText("Set PIN") and hasClickAction()).performScrollTo().performClick()
+        waitForText("PIN set successfully")
+
+        assertTrue("a PIN set without the old one must erase saved sessions", savedCodesFromPrefs().isEmpty())
     }
 
     // --- secret handling ---

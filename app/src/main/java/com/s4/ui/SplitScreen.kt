@@ -130,10 +130,9 @@ fun SplitScreen(
         val code = SessionCodeGenerator.normalize(resumeCode)
         if (!SessionCodeGenerator.isValidCode(code)) {
             resumeError = resumeErrFormat
-        } else if (pinRepository.isPinSet()) {
-            showResumePinDialog = true
         } else {
-            resume(code)
+            // Always behind the PIN, even with no PIN record on disk.
+            showResumePinDialog = true
         }
     }
 
