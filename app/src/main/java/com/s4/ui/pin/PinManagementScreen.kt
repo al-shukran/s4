@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.s4.R
 import com.s4.data.crypto.PinManager
@@ -50,6 +49,7 @@ import com.s4.data.repository.PinRepository
 import com.s4.ui.ErrorBanner
 import com.s4.ui.NoteBox
 import com.s4.ui.NoteTone
+import com.s4.ui.ScreenHeader
 import com.s4.ui.components.ActionTone
 import com.s4.ui.components.ClearAirField
 import com.s4.ui.components.LockEmblem
@@ -92,31 +92,17 @@ fun PinManagementScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.Top),
         ) {
-            LockEmblem(Icons.Outlined.LockReset, Modifier.align(Alignment.CenterHorizontally))
+            LockEmblem(Icons.Outlined.LockReset)
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = if (isChange) "Change PIN" else "Set PIN",
-                    style = S4Type.display,
-                    color = S4Theme.colors.ink,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = if (isChange) {
-                        "Replace the 6-digit PIN used to protect seed material."
-                    } else {
-                        "Set a 6-digit PIN to protect seed material."
-                    },
-                    style = S4Type.body,
-                    color = S4Theme.colors.ink2,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            ScreenHeader(
+                title = if (isChange) "Change PIN" else "Set PIN",
+                subtitle = if (isChange) {
+                    "Replace the 6-digit PIN used to protect seed material."
+                } else {
+                    "Set a 6-digit PIN to protect seed material."
+                },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            )
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
