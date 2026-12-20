@@ -11,6 +11,9 @@ class InMemorySharedPreferences : android.content.SharedPreferences {
     var commits = 0
         private set
 
+    /** Runs after each commit's values are applied, with its 1-based index. */
+    var onCommit: (Int) -> Unit = {}
+
     override fun getAll(): MutableMap<String, *> = map
     override fun getString(key: String?, defValue: String?): String? {
         val v = map[key] ?: return defValue
@@ -37,7 +40,12 @@ class InMemorySharedPreferences : android.content.SharedPreferences {
         override fun putBoolean(key: String?, value: Boolean): android.content.SharedPreferences.Editor { tempMap[key!!] = value; return this }
         override fun remove(key: String?): android.content.SharedPreferences.Editor { tempMap[key!!] = null; return this }
         override fun clear(): android.content.SharedPreferences.Editor { clearFlag = true; return this }
-        override fun commit(): Boolean { apply(); return ++commits !in failingCommits }
+        override fun commit(): Boolean {
+            apply()
+            val index = ++commits
+            onCommit(index)
+            return index !in failingCommits
+        }
         override fun apply() {
             if (clearFlag) map.clear()
             tempMap.forEach { (k, v) -> if (v == null) map.remove(k) else map[k] = v }

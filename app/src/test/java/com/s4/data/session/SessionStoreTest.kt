@@ -309,20 +309,159 @@ class SessionStoreTest {
     // --- #8: writes are synchronous and their failures roll back ---
 
     @Test
-    fun `a failed session commit makes save fail and leaves no blob`() {
+    fun `a failed erase deadline commit makes save fail and leaves nothing`() {
         prefs.failingCommits = setOf(prefs.commits + 1)
 
         assertNull(sessionStore.save(session))
         assertTrue(sessionStore.storedCodes().isEmpty())
+        assertTrue(prefs.all.isEmpty())
+    }
+
+    @Test
+    fun `a failed session commit makes save fail and leaves no blob`() {
+        prefs.failingCommits = setOf(prefs.commits + 2)
+
+        assertNull(sessionStore.save(session))
+        assertTrue(sessionStore.storedCodes().isEmpty())
+        assertTrue(prefs.all.keys.none { it.startsWith(ERASE_AT) })
     }
 
     @Test
     fun `a failed registry commit rolls the session back`() {
-        prefs.failingCommits = setOf(prefs.commits + 2)
+        prefs.failingCommits = setOf(prefs.commits + 3)
 
         assertNull(sessionStore.save(session))
         assertTrue("the rollback must remove the blob", sessionStore.storedCodes().isEmpty())
+        assertTrue(prefs.all.keys.none { it.startsWith(ERASE_AT) })
         assertTrue(sessionStore.codes().isEmpty())
+    }
+
+    // --- #40: an expired session is erased while the phone is locked ---
+
+    /** The same prefs as seen on a locked phone: the session keys cannot be used. */
+    private fun lockedStore() = SessionStore(prefs, ProtectedPrefsStore(prefs, LockedKeystore()), 10_000L, nowProvider = { now })
+
+    @Test
+    fun `a session past its deadline is erased without the keys`() {
+        val code = sessionStore.save(session)!!
+        val locked = lockedStore()
+
+        locked.eraseDue(wallNow = session.createdAt + 10_000L - 1)
+        assertTrue("not yet due: kept", locked.exists(code))
+
+        locked.eraseDue(wallNow = session.createdAt + 10_000L)
+        assertFalse("due: the encrypted bytes are gone", locked.exists(code))
+        assertTrue(prefs.all.keys.none { it.startsWith(ERASE_AT) })
+    }
+
+    @Test
+    fun `eraseDue keeps sessions that are not due`() {
+        val early = sessionStore.save(session)!!
+        now = 6_000L
+        val late = sessionStore.save(session.copy(createdAt = now))!!
+
+        lockedStore().eraseDue(wallNow = 11_000L)
+
+        assertFalse(sessionStore.exists(early))
+        assertEquals(session.copy(createdAt = 6_000L), sessionStore.load(late))
+        assertEquals(listOf(late), sessionStore.codes())
+    }
+
+    @Test
+    fun `the next unlocked sweep drops erased codes from the registry`() {
+        val code = sessionStore.save(session)!!
+        lockedStore().eraseDue(wallNow = Long.MAX_VALUE)
+        assertTrue("the registry could not be rewritten while locked", prefs.contains("stamp_session_codes"))
+
+        sessionStore.sweepExpired()
+        val pruned = store.readProtectedValueOrNull("stamp_session_codes").orEmpty()
+        assertFalse("the erased code must leave the registry", code in pruned)
+        val fresh = sessionStore.save(session)!!
+
+        assertNotEquals(code, fresh)
+        assertEquals(listOf(fresh), sessionStore.codes())
+    }
+
+    @Test
+    fun `a session saved without a deadline gets one at the next unlocked sweep`() {
+        // Sessions saved by S4 0.2.0 have no erase deadline.
+        val code = sessionStore.save(session)!!
+        prefs.edit().remove(ERASE_AT + code).commit()
+        lockedStore().eraseDue(wallNow = Long.MAX_VALUE)
+        assertTrue("no deadline: nothing is erased", sessionStore.exists(code))
+
+        sessionStore.sweepExpired()
+        assertEquals(session, sessionStore.load(code))
+        lockedStore().eraseDue(wallNow = session.createdAt + 10_000L)
+
+        assertFalse(sessionStore.exists(code))
+    }
+
+    @Test
+    fun `a sweep running during a save keeps the new deadline and registry entry`() {
+        var sweep: Thread? = null
+        val first = prefs.commits + 1
+        prefs.onCommit = { index ->
+            if (index == first) {
+                // The sweep must wait for the save; without a shared lock it runs here.
+                sweep = Thread { sessionStore.sweepExpired() }.also {
+                    it.start()
+                    it.join(1_000)
+                }
+            }
+        }
+
+        val code = sessionStore.save(session)!!
+        sweep!!.join()
+
+        assertTrue("the deadline was dropped", prefs.contains(ERASE_AT + code))
+        assertEquals(listOf(code), sessionStore.codes())
+    }
+
+    @Test
+    fun `the erase deadline is on disk before the record`() {
+        val seen = mutableListOf<Set<String>>()
+        prefs.onCommit = { seen += prefs.all.keys.toSet() }
+
+        val code = sessionStore.save(session)!!
+
+        assertTrue(ERASE_AT + code in seen.first())
+        assertFalse("stamp_session_$code" in seen.first())
+    }
+
+    @Test
+    fun `a wall clock set back while locked erases every session`() {
+        val code = sessionStore.save(session)!!
+        val locked = lockedStore()
+        locked.eraseDue(wallNow = session.createdAt + 8_000L)
+
+        val tolerance = SessionStore.CLOCK_ROLLBACK_TOLERANCE_MS
+        locked.eraseDue(wallNow = session.createdAt + 8_000L - tolerance)
+        assertTrue("a small correction is kept", locked.exists(code))
+
+        locked.eraseDue(wallNow = session.createdAt + 8_000L - tolerance - 1)
+        assertFalse(locked.exists(code))
+        assertTrue(prefs.all.keys.none { it.startsWith(ERASE_AT) })
+    }
+
+    @Test
+    fun `a wall clock set back past the save erases while locked`() {
+        val code = sessionStore.save(session)!!
+
+        lockedStore().eraseDue(wallNow = session.createdAt - SessionStore.CLOCK_ROLLBACK_TOLERANCE_MS - 1)
+
+        assertFalse(sessionStore.exists(code))
+    }
+
+    @Test
+    fun `delete and wipeAll remove the erase deadlines`() {
+        val code = sessionStore.save(session)!!
+        sessionStore.save(session)!!
+        assertTrue(sessionStore.delete(code))
+        assertFalse(prefs.contains(ERASE_AT + code))
+
+        assertTrue(sessionStore.wipeAll())
+        assertTrue(prefs.all.keys.none { it.startsWith(ERASE_AT) })
     }
 
     @Test
@@ -501,6 +640,7 @@ class SessionStoreTest {
 
     private companion object {
         const val DAY = 24L * 60 * 60 * 1000
+        const val ERASE_AT = "stamp_erase_at_"
     }
 
     /** A [PrefsCrypto] whose [deleteKeys] replaces its keys, as the Keystore regenerates deleted ones. */
@@ -528,6 +668,13 @@ class SessionStoreTest {
             if (String(data, Charsets.ISO_8859_1).startsWith(key)) throw IllegalStateException("keystore failed")
             return delegate.hmac(data)
         }
+    }
+
+    /** A [PrefsCrypto] whose keys cannot be used, as on a locked phone (#28). */
+    private class LockedKeystore : PrefsCrypto {
+        override fun encrypt(data: ByteArray, aad: ByteArray): Pair<ByteArray, ByteArray> = throw IllegalStateException("locked")
+        override fun decrypt(ciphertext: ByteArray, iv: ByteArray, aad: ByteArray): ByteArray = throw IllegalStateException("locked")
+        override fun hmac(data: ByteArray): ByteArray = throw IllegalStateException("locked")
     }
 
     /** A [PrefsCrypto] that throws on the nth encrypt call (1-based). */

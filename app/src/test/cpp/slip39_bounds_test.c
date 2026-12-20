@@ -96,9 +96,12 @@ static void parse_fifteen_letter_token(void) {
 /* Not in the public headers. */
 int decode_mnemonic(const uint16_t *mnemonic, uint32_t mnemonic_length, slip39_shard *shard);
 
-/* A checksum-valid share whose iteration exponent does not fit the 4-bit
- * SLIP-39 field must be refused before any key stretching (issues #16, #33):
- * an exponent of 20 or more overflows the iteration count. */
+/* Not in the public headers. */
+int encode_mnemonic(const slip39_shard *shard, uint16_t *destination, uint32_t destination_length);
+
+/* The iteration exponent is a 4-bit field (issues #16, #33): the bit above it
+ * is the extendable backup flag (issue #37), so no share can carry an exponent
+ * of 16 or more. Setting that bit without the matching checksum is refused. */
 static void combine_refuses_large_iteration_exponent(void) {
     uint8_t secret[16];
     for(int i = 0; i < 16; ++i) secret[i] = (uint8_t)(i + 1);
@@ -115,18 +118,18 @@ static void combine_refuses_large_iteration_exponent(void) {
         uint16_t share[MAX_WORDS];
         memcpy(share, words, length * sizeof(uint16_t));
         share[1] = (uint16_t)((share[1] & ~31u) | exponents[e]);
-        rs1024_create_checksum(share, length);
+        rs1024_create_checksum(share, length, 0);
         const uint16_t *ptrs[1] = { share };
         uint8_t out[32];
         int rv = slip39_combine(ptrs, length, 1, "", NULL, out, sizeof(out));
-        CHECK(rv == ERROR_INVALID_ITERATION_EXPONENT, "exponent %u returned %d", exponents[e], rv);
+        CHECK(rv == ERROR_INVALID_MNEMONIC_CHECKSUM, "exponent bits %u returned %d", exponents[e], rv);
     }
 
     /* A small supported exponent (1, the Trezor default) still restores. */
     uint16_t share[MAX_WORDS];
     memcpy(share, words, length * sizeof(uint16_t));
     share[1] = (uint16_t)((share[1] & ~31u) | 1u);
-    rs1024_create_checksum(share, length);
+    rs1024_create_checksum(share, length, 0);
     const uint16_t *ptrs[1] = { share };
     uint8_t out[32];
     int rv = slip39_combine(ptrs, length, 1, "", NULL, out, sizeof(out));
@@ -140,7 +143,7 @@ static void combine_refuses_large_iteration_exponent(void) {
      * full key stretching takes minutes under the sanitizers. */
     memcpy(share, words, generated * length * sizeof(uint16_t));
     share[1] = (uint16_t)((share[1] & ~31u) | 15u);
-    rs1024_create_checksum(share, length);
+    rs1024_create_checksum(share, length, 0);
     slip39_shard shard;
     rv = decode_mnemonic(share, length, &shard);
     CHECK(rv == 16, "exponent 15 decode returned %d", rv);
@@ -153,6 +156,73 @@ static void combine_refuses_large_iteration_exponent(void) {
     ptrs[0] = words;
     rv = slip39_combine(ptrs, length, 1, "", NULL, out, sizeof(out));
     CHECK(rv == 16 && memcmp(out, secret, 16) == 0, "exponent 11 round trip returned %d", rv);
+}
+
+/* Extendable shares (issue #37): bit 4 of the second word is the extendable
+ * backup flag. It selects the "shamir_extendable" checksum and an empty salt
+ * prefix for decryption, and a set must not mix flagged and classic shares.
+ * Agreement with the reference implementation is checked by the official
+ * vectors in Slip39Test. */
+static void extendable_shares(void) {
+    uint8_t secret[16];
+    for(int i = 0; i < 16; ++i) secret[i] = (uint8_t)(i + 1);
+    group_descriptor group = { 2, 3, NULL };
+    uint16_t classic[3 * MAX_WORDS];
+    uint32_t length = 0;
+    int generated = slip39_generate(1, &group, 1, secret, sizeof(secret), "", 0,
+                                    &length, classic, 3 * MAX_WORDS, NULL, fixed_rng);
+    CHECK(generated == 3, "generate 2-of-3 returned %d", generated);
+    if(generated != 3) return;
+
+    slip39_shard shard;
+    shard.value_length = 32;
+    CHECK(decode_mnemonic(classic, length, &shard) == 16 && shard.extendable == 0,
+          "S4 must keep writing classic shares");
+    const uint16_t identifier = shard.identifier;
+
+    /* The same shares with the flag set and the extendable checksum. */
+    uint16_t flagged[3 * MAX_WORDS];
+    memcpy(flagged, classic, sizeof(flagged));
+    for(int i = 0; i < 3; ++i) {
+        uint16_t *share = flagged + i * length;
+        share[1] |= 16u;
+        rs1024_create_checksum(share, length, 1);
+    }
+    int rv = decode_mnemonic(flagged, length, &shard);
+    CHECK(rv == 16 && shard.extendable == 1 && shard.iteration_exponent == 0 &&
+          shard.identifier == identifier, "flagged share decoded as %d, ext %u, exp %u",
+          rv, shard.extendable, shard.iteration_exponent);
+
+    /* Encoding the decoded share gives the same words back. */
+    uint16_t encoded[MAX_WORDS];
+    CHECK(encode_mnemonic(&shard, encoded, MAX_WORDS) == (int)length &&
+          memcmp(encoded, flagged, length * sizeof(uint16_t)) == 0,
+          "flagged share does not encode to the same words");
+
+    /* Each flag value accepts only its own checksum. */
+    uint16_t wrong[MAX_WORDS];
+    memcpy(wrong, flagged, length * sizeof(uint16_t));
+    rs1024_create_checksum(wrong, length, 0);
+    CHECK(decode_mnemonic(wrong, length, &shard) == ERROR_INVALID_MNEMONIC_CHECKSUM,
+          "flagged share with the classic checksum accepted");
+    memcpy(wrong, classic, length * sizeof(uint16_t));
+    rs1024_create_checksum(wrong, length, 1);
+    CHECK(decode_mnemonic(wrong, length, &shard) == ERROR_INVALID_MNEMONIC_CHECKSUM,
+          "classic share with the extendable checksum accepted");
+
+    /* The flagged set decrypts the same encrypted secret with no salt prefix. */
+    uint8_t encrypted[16], expected[16], out[32];
+    slip39_encrypt(secret, 16, "", 0, identifier, 0, encrypted);
+    slip39_decrypt(encrypted, 16, "", 0, identifier, 1, expected);
+    const uint16_t *pair[2] = { flagged, flagged + 2 * length };
+    rv = slip39_combine(pair, length, 2, "", NULL, out, sizeof(out));
+    CHECK(rv == 16 && memcmp(out, expected, 16) == 0 && memcmp(out, secret, 16) != 0,
+          "flagged set combine returned %d or the wrong secret", rv);
+
+    /* A set mixing flagged and classic shares is refused. */
+    const uint16_t *mixed[2] = { classic, flagged + length };
+    rv = slip39_combine(mixed, length, 2, "", NULL, out, sizeof(out));
+    CHECK(rv == ERROR_INVALID_SHARD_SET, "mixed set returned %d", rv);
 }
 
 /* Shares of two secrets made with the same fixed randomness share the
@@ -329,6 +399,7 @@ static const named_test tests[] = {
     { "oversized-share-count", combine_refuses_oversized_share_count },
     { "fifteen-letter-token", parse_fifteen_letter_token },
     { "iteration-exponent", combine_refuses_large_iteration_exponent },
+    { "extendable", extendable_shares },
     { "every-share-checked", combine_checks_every_share },
     { "hmac-threads", hmac_is_thread_safe },
     { "stack-wipes", kdf_leaves_no_stack_copy },

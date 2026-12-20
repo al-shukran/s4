@@ -24,9 +24,9 @@ import android.content.Intent
  * Woken by the per-session expiry alarm to physically scrub any expired
  * stamping sessions from disk even when the app is not open.
  *
- * It deliberately sweeps every expired session (not just the one the alarm was
- * armed for): a session is only deleted once it is verifiably past its 7-day
- * expiry, so a device clock moved forward cannot cause an early wipe.
+ * It sweeps every expired session, not just the one the alarm was armed for.
+ * On a locked phone only records past their erase deadline are removed (#40);
+ * see [SessionScrub].
  */
 class SessionExpiryReceiver : BroadcastReceiver() {
 

@@ -109,6 +109,12 @@ class SessionRepository(
     fun sweepExpired() = store.sweepExpired()
 
     /**
+     * Deletes every session past its plain erase deadline on the wall clock.
+     * Needs no key, so it runs on a locked phone (#40).
+     */
+    fun eraseDue(): Boolean = store.eraseDue(System.currentTimeMillis())
+
+    /**
      * Re-arms the expiry alarm for every live session (used after a reboot,
      * when the OS has cleared all alarms).
      */

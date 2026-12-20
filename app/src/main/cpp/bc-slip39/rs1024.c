@@ -23,15 +23,19 @@ static const uint32_t generator[] = {
     0x03F3F120,
 };
 
+// SLIP-39 checksum customization: "shamir" for classic shares and
+// "shamir_extendable" for shares with the extendable backup flag set.
 static const uint8_t customization[] = {
-    's', 'h', 'a', 'm', 'i', 'r',
+    's', 'h', 'a', 'm', 'i', 'r', '_', 'e', 'x', 't', 'e', 'n', 'd', 'a', 'b', 'l', 'e',
 };
+#define CUSTOMIZATION_LENGTH(extendable) ((extendable) ? sizeof(customization) : 6u)
 
 
 // We need 30 bits of checksum to get 3 words worth (CHECKSUM_LENGTH_WORDS)
 uint32_t rs1024_polymod(
     const uint16_t *values,    // values - 10 bit words
-    uint32_t values_length // number of entries in the values array
+    uint32_t values_length, // number of entries in the values array
+    uint8_t extendable     // extendable backup flag of the share
 ) {
     // there are a bunch of hard coded magic numbers in this
     // that would have to be changed if the value of CHECKSUM_LENGTH_WORDS
@@ -42,7 +46,7 @@ uint32_t rs1024_polymod(
     uint32_t chk = 1;
 
     // initialize with the customization string
-    for(uint32_t i=0; i<6; ++i) {
+    for(uint32_t i=0; i<CUSTOMIZATION_LENGTH(extendable); ++i) {
         // 20 = (CHESUM_LENGTH_WORDS - 1) * RADIX_BITS
         uint32_t b = chk >> 20;
         // 0xFFFFF = (1 << ((CHECKSUM_LENGTH_WORDS-1)*RADIX_BITS)) - 1
@@ -68,7 +72,8 @@ uint32_t rs1024_polymod(
 
 void rs1024_create_checksum(
     uint16_t *values, // data words (10 bit)
-    uint32_t n          // length of the data array, including three checksum word
+    uint32_t n,         // length of the data array, including three checksum word
+    uint8_t extendable  // extendable backup flag of the share
 ) {
     // Set the last three words to zero
     values[n-3] = 0;
@@ -76,7 +81,7 @@ void rs1024_create_checksum(
     values[n-1] = 0;
 
     // compute the checkum
-    uint32_t polymod = rs1024_polymod(values, n) ^ 1;
+    uint32_t polymod = rs1024_polymod(values, n, extendable) ^ 1;
 
     // fix up the last three words to make the checksum come out to the right number
     values[n-3] = (polymod >> 20) & 1023;
@@ -87,7 +92,8 @@ void rs1024_create_checksum(
 
 uint8_t rs1024_verify_checksum(
     const uint16_t *values,  // data words
-    uint32_t n         // length of the data array
+    uint32_t n,        // length of the data array
+    uint8_t extendable // extendable backup flag of the share
 ) {
-    return rs1024_polymod(values, n) == 1;
+    return rs1024_polymod(values, n, extendable) == 1;
 }

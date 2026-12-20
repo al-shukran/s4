@@ -52,8 +52,8 @@ class Slip39InstrumentedTest {
 
     @Test
     fun officialTrezorVectors_combineToExactSecret() {
-        val valid = vectors.filter { it.secretHex.isNotEmpty() && !it.isExtendable }
-        assertEquals(11, valid.size)
+        val valid = vectors.filter { it.secretHex.isNotEmpty() }
+        assertEquals(15, valid.size)
         for (v in valid) {
             val secret = Slip39.combine(v.mnemonics, "TREZOR")
             assertEquals("${v.description}", v.secretHex, secret.toHex())
@@ -62,7 +62,7 @@ class Slip39InstrumentedTest {
 
     @Test
     fun officialTrezorVectors_invalidCasesError() {
-        val invalid = vectors.filter { it.secretHex.isEmpty() && !it.isExtendable }
+        val invalid = vectors.filter { it.secretHex.isEmpty() }
         assertEquals(30, invalid.size)
         for (v in invalid) {
             assertThrows("${v.description}", Slip39Exception::class.java) {
@@ -182,9 +182,7 @@ class Slip39InstrumentedTest {
         val description: String,
         val mnemonics: List<String>,
         val secretHex: String,
-    ) {
-        val isExtendable: Boolean get() = description.contains("xtendable", ignoreCase = true)
-    }
+    )
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }

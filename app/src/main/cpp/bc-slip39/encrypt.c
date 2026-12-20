@@ -29,15 +29,22 @@ static const uint8_t customization[] = {
     's', 'h', 'a', 'm', 'i', 'r',
 };
 
-int32_t _get_salt(    uint16_t identifier, uint8_t *result, uint32_t result_length);
+int32_t _get_salt(uint16_t identifier, uint8_t extendable, uint8_t *result, uint32_t result_length);
 void feistel(uint8_t forward, const uint8_t *input, uint32_t input_length, const char *passphrase,
-    uint8_t iteration_exponent, uint16_t identifier, uint8_t *output);
+    uint8_t iteration_exponent, uint16_t identifier, uint8_t extendable, uint8_t *output);
 
+// The salt prefix is "shamir" || identifier for classic shares and empty for
+// shares with the extendable backup flag set (SLIP-0039).
 int32_t _get_salt(
     uint16_t identifier,
+    uint8_t extendable,
     uint8_t *result,
     uint32_t result_length
 ) {
+    if(extendable) {
+        return 0;
+    }
+
     if(result_length < 8) {
         return -1;
     }
@@ -88,6 +95,7 @@ void feistel(
     const char *passphrase,
     uint8_t iteration_exponent,
     uint16_t identifier,
+    uint8_t extendable,
     uint8_t *output
 ) {
     uint32_t half_length = input_length / 2;
@@ -100,7 +108,7 @@ void feistel(
     r = output;
     l = output+half_length;
 
-    _get_salt(identifier, salt, 8);
+    uint32_t salt_length = (uint32_t)_get_salt(identifier, extendable, salt, sizeof(salt));
 
     for(uint8_t i=0; i<ROUND_COUNT; ++i) {
         uint8_t index;
@@ -109,7 +117,7 @@ void feistel(
         } else {
             index = ROUND_COUNT-1-i;
         }
-        round_function(index, passphrase, iteration_exponent, salt, 8, r, half_length, f, half_length);
+        round_function(index, passphrase, iteration_exponent, salt, salt_length, r, half_length, f, half_length);
         t = l;
         l = r;
         r = t;
@@ -126,9 +134,10 @@ void slip39_encrypt(
     const char *passphrase,
     uint8_t iteration_exponent,
     uint16_t identifier,
+    uint8_t extendable,
     uint8_t *output
 ) {
-    feistel(1, input, input_length, passphrase, iteration_exponent, identifier, output);
+    feistel(1, input, input_length, passphrase, iteration_exponent, identifier, extendable, output);
 }
 
 void slip39_decrypt(
@@ -137,7 +146,8 @@ void slip39_decrypt(
     const char *passphrase,
     uint8_t iteration_exponent,
     uint16_t identifier,
+    uint8_t extendable,
     uint8_t *output
 ) {
-    feistel(0, input, input_length, passphrase, iteration_exponent, identifier, output);
+    feistel(0, input, input_length, passphrase, iteration_exponent, identifier, extendable, output);
 }
