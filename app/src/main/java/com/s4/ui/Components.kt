@@ -402,8 +402,8 @@ fun WarningBanner(text: String, modifier: Modifier = Modifier) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Confirmation dialog shown before copying secret material (the full share set,
- * or a guide embedding the wallet's entropy) to the system clipboard. The
+ * Confirmation dialog shown before copying secret material (the full share set)
+ * to the system clipboard. The
  * clipboard is readable by other apps (IMEs, accessibility services) and
  * persists after this app closes, so the copy is gated behind an explicit
  * "Copy anyway" confirm.

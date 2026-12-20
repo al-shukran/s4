@@ -26,7 +26,7 @@ import android.os.PersistableBundle
 import android.os.SystemClock
 
 /**
- * Copies seed material (shares, a guide with the entropy) to the clipboard
+ * Copies seed material (shares) and the recovery guide to the clipboard
  * (#29): the clip is marked sensitive, so Android 13+ hides its preview, and it
  * is cleared [CLEAR_AFTER_MS] after the copy while the app process lives.
  */

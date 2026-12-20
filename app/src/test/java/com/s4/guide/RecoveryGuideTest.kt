@@ -17,12 +17,14 @@
 package com.s4.guide
 
 import com.s4.bip39.Bip39
+import com.s4.crypto.Slip39
 import com.s4.model.SplitParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.security.SecureRandom
 
 class RecoveryGuideTest {
 
@@ -31,16 +33,16 @@ class RecoveryGuideTest {
         val text = RecoveryGuide.render(
             params = SplitParams(3, 6),
             seedWordCount = 24,
-            entropyHex = "aabbccdd",
             fingerprint = "89c4a8ef",
             passphraseUsed = false,
         )
 
         assertTrue(text.contains("split into 6 shares; any 3 are needed"))
         assertTrue(text.contains("RECOVERY GUIDE — keep this with your shares."))
-        assertTrue(text.contains("4 bytes of hex")) // aabbccdd = 4 bytes
+        assertTrue(text.contains("32 bytes of hex")) // 24 words = 32 bytes
         assertTrue(text.contains("the 24 seed words at iancoleman.io/bip39"))
-        assertTrue(text.contains("bytes.fromhex('aabbccdd')"))
+        assertTrue(text.contains("bytes.fromhex('<hex>')"))
+        assertTrue(text.contains("replace <hex> with the hex from step 2"))
         assertTrue(text.contains("The fingerprint you should see is 89c4a8ef."))
     }
 
@@ -49,7 +51,6 @@ class RecoveryGuideTest {
         val text = RecoveryGuide.render(
             params = SplitParams(2, 5),
             seedWordCount = 12,
-            entropyHex = "0102030405060708090a0b0c0d0e0f",
             fingerprint = "0011aabb",
             passphraseUsed = true,
             passphraseLocation = "in the safe deposit box",
@@ -68,7 +69,6 @@ class RecoveryGuideTest {
         val text = RecoveryGuide.render(
             params = SplitParams(3, 6),
             seedWordCount = 24,
-            entropyHex = "ff",
             fingerprint = "12345678",
             passphraseUsed = true,
             passphraseLocation = "",
@@ -81,7 +81,6 @@ class RecoveryGuideTest {
         val text = RecoveryGuide.render(
             params = SplitParams(3, 6),
             seedWordCount = 24,
-            entropyHex = "ff",
             fingerprint = "12345678",
             passphraseUsed = false,
         )
@@ -124,5 +123,39 @@ class RecoveryGuideTest {
         val about = listOf(File("about.md"), File("../about.md")).first { it.exists() }.readText()
         val block = Regex("```\\n(RECOVERY GUIDE[\\s\\S]*?)\\n```").find(about)?.groupValues?.get(1)
         assertEquals(RecoveryGuide.renderGeneric().trimEnd(), block)
+    }
+
+    // The filled guide is written down next to the shares, so it must not hold
+    // the seed: no entropy hex, no seed words, no long hex run, for every seed
+    // length. Its steps still restore the seed: combine T shares, then convert
+    // the returned hex to words.
+    @Test
+    fun render_everySeedLength_holdsNoSeedAndItsStepsRestoreIt() {
+        val random = SecureRandom()
+        val params = SplitParams(3, 6)
+        for (words in Bip39.VALID_WORD_COUNTS.sorted()) {
+            val entropy = ByteArray(words * 4 / 3).also { random.nextBytes(it) }
+            val hex = entropy.joinToString("") { "%02x".format(it) }
+            val mnemonic = Bip39.entropyToMnemonic(entropy)
+            val shares = Slip39.split(params, entropy)
+            val fingerprint = Bip39.fingerprint(Bip39.deriveSeed(mnemonic, ""))
+            val text = RecoveryGuide.render(
+                params = params,
+                seedWordCount = mnemonic.size,
+                fingerprint = fingerprint,
+                passphraseUsed = false,
+            )
+
+            assertFalse("$words words: guide holds the entropy", text.lowercase().contains(hex))
+            assertFalse("$words words: guide holds the seed words", text.contains(mnemonic.joinToString(" ")))
+            assertFalse("$words words: guide holds a long hex value", Regex("[0-9a-fA-F]{32,}").containsMatchIn(text))
+
+            // Steps 1-3: a SLIP-39 tool (empty passphrase) returns the hex;
+            // converting it gives the seed words.
+            val recovered = Slip39.combine(shares.takeLast(3))
+            assertTrue("$words words: byte count", text.contains("The result is ${recovered.size} bytes of hex"))
+            assertTrue("$words words: word count", text.contains("the $words seed words"))
+            assertEquals(mnemonic, Bip39.entropyToMnemonic(recovered))
+        }
     }
 }

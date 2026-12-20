@@ -21,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Base64
 
 class SessionCodecTest {
 
@@ -35,7 +36,6 @@ class SessionCodecTest {
                 "analyst anatomy animal annual antenna anyway appeal apple approve april apron area " +
                 "army aroma",
         ),
-        entropyHex = "1a2b3c4d5e6f708192a3b4c5d6e7f890112233445566778899aabbccddeeff0011",
         seedWordCount = 24,
         fingerprint = "0123456789abcdef",
         passphraseUsed = false,
@@ -60,7 +60,6 @@ class SessionCodecTest {
             threshold = 1,
             shareCount = 2,
             seedWordCount = 12,
-            entropyHex = "ab",
             fingerprint = "fedcba9876543210",
         )
 
@@ -142,10 +141,16 @@ class SessionCodecTest {
     }
 
     @Test
-    fun `decode returns null for empty entropy`() {
-        val record = SessionCodec.encode(session.copy(entropyHex = ""))
+    fun `encode leaves the retired entropy field empty`() {
+        assertEquals("", SessionCodec.encode(session).split(':')[4])
+    }
 
-        assertNull(SessionCodec.decode(record))
+    @Test
+    fun `decode drops the entropy an older record holds`() {
+        val parts = SessionCodec.encode(session).split(':').toMutableList()
+        parts[4] = Base64.getEncoder().encodeToString("1a2b3c4d5e6f708192a3b4c5d6e7f890".toByteArray())
+
+        assertEquals(session, SessionCodec.decode(parts.joinToString(":")))
     }
 
     @Test

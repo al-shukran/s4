@@ -40,7 +40,7 @@ object SessionCodec {
         b64(session.threshold.toString()),
         b64(session.shareCount.toString()),
         b64(session.shares.joinToString("\n")),
-        b64(session.entropyHex),
+        b64(""), // retired field: older records held the split entropy here
         b64(session.seedWordCount.toString()),
         b64(session.fingerprint),
         b64(session.passphraseUsed.toString()),
@@ -64,8 +64,7 @@ object SessionCodec {
         val shares = sharesRaw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         if (shares.isEmpty()) return null
 
-        val entropyHex = parts[4].unb64String() ?: return null
-        if (entropyHex.isEmpty()) return null
+        // parts[4] is retired (see encode); a value in an older record is dropped.
 
         val seedWordCount = parts[5].unb64Int() ?: return null
         if (seedWordCount !in intArrayOf(12, 15, 18, 21, 24)) return null
@@ -81,7 +80,6 @@ object SessionCodec {
             threshold = threshold,
             shareCount = shareCount,
             shares = shares,
-            entropyHex = entropyHex,
             seedWordCount = seedWordCount,
             fingerprint = fingerprint,
             passphraseUsed = passphraseUsed,
