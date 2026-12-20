@@ -17,51 +17,50 @@
 package com.s4.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.editableText
@@ -73,28 +72,37 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.s4.R
-import com.s4.ui.theme.MonoMeta
+import com.s4.ui.components.ClearAirDialog
+import com.s4.ui.components.ClearAirField
+import com.s4.ui.components.TextAction
+import com.s4.ui.theme.CapsuleShape
+import com.s4.ui.theme.S4Motion
+import com.s4.ui.theme.S4Theme
+import com.s4.ui.theme.S4Type
+import com.s4.ui.theme.pressScale
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ScreenHeader
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Screen hero: title + one-line subtitle. */
+/** Screen hero: title and one-line subtitle. */
 @Composable
 fun ScreenHeader(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            style = S4Type.display,
+            color = S4Theme.colors.ink,
         )
         subtitle?.let {
             Text(
                 text = it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = S4Type.body,
+                color = S4Theme.colors.ink2,
             )
         }
     }
@@ -121,21 +129,40 @@ fun ActionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     touchOnly: Boolean = false,
+    destructive: Boolean = false,
 ) {
-    val alpha by animateFloatAsState(
-        targetValue = if (enabled && !busy) 1f else 0.5f,
-        animationSpec = tween(200),
-        label = "buttonAlpha",
+    val colors = S4Theme.colors
+    val live = enabled && !busy
+    val container by animateColorAsState(
+        targetValue = when {
+            !live -> colors.raised
+            destructive -> colors.rose
+            else -> colors.primary
+        },
+        animationSpec = tween(S4Motion.STATE_MILLIS),
+        label = "buttonContainer",
     )
+    val content by animateColorAsState(
+        targetValue = when {
+            !live -> colors.ink3
+            destructive -> colors.onRose
+            else -> colors.onPrimary
+        },
+        animationSpec = tween(S4Motion.STATE_MILLIS),
+        label = "buttonContent",
+    )
+    val source = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
-        enabled = enabled && !busy,
-        shape = MaterialTheme.shapes.small,
+        enabled = live,
+        shape = CapsuleShape,
+        interactionSource = source,
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor   = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.primary,
-            disabledContentColor   = MaterialTheme.colorScheme.onPrimary,
+            containerColor = container,
+            contentColor = content,
+            disabledContainerColor = container,
+            disabledContentColor = content,
         ),
         modifier = modifier
             .then(
@@ -148,19 +175,19 @@ fun ActionButton(
                     }
                 } else Modifier,
             )
-            .height(52.dp)
-            .alpha(alpha),
+            .heightIn(min = 56.dp)
+            .pressScale(source),
     ) {
         if (busy) {
             CircularProgressIndicator(
-                modifier  = Modifier.size(18.dp),
-                color     = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(18.dp),
+                color = content,
                 strokeWidth = 2.dp,
             )
             Spacer(Modifier.width(10.dp))
-            Text(loadingLabel, style = MaterialTheme.typography.labelLarge)
+            Text(loadingLabel, style = S4Type.button, textAlign = TextAlign.Center)
         } else {
-            Text(label, style = MaterialTheme.typography.labelLarge)
+            Text(label, style = S4Type.button, textAlign = TextAlign.Center)
         }
     }
 }
@@ -190,49 +217,45 @@ fun ErrorBanner(text: String, modifier: Modifier = Modifier) {
         exit    = fadeOut(tween(150)),
         modifier = modifier,
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color    = MaterialTheme.colorScheme.errorContainer,
-            shape    = MaterialTheme.shapes.small,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text  = shownText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            }
-        }
+        NoteBox(shownText, NoteTone.Error)
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// TextField colours
+// NoteBox
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Hairline text-field colors — transparent container, single-pixel border. */
+enum class NoteTone { Error, Warning, Success }
+
+/** A tinted note with a glyph, so its tone never rests on colour alone. */
 @Composable
-fun s4TextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor         = MaterialTheme.colorScheme.primary,
-    unfocusedBorderColor       = MaterialTheme.colorScheme.outline,
-    focusedLabelColor          = MaterialTheme.colorScheme.primary,
-    unfocusedLabelColor        = MaterialTheme.colorScheme.onSurfaceVariant,
-    focusedTextColor           = MaterialTheme.colorScheme.onSurface,
-    unfocusedTextColor         = MaterialTheme.colorScheme.onSurface,
-    cursorColor                = MaterialTheme.colorScheme.primary,
-    focusedContainerColor      = Color.Transparent,
-    unfocusedContainerColor    = Color.Transparent,
-    errorBorderColor           = MaterialTheme.colorScheme.error,
-    errorLabelColor            = MaterialTheme.colorScheme.error,
-    errorSupportingTextColor   = MaterialTheme.colorScheme.error,
-    errorContainerColor        = Color.Transparent,
-    unfocusedSupportingTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    focusedSupportingTextColor   = MaterialTheme.colorScheme.onSurfaceVariant,
-)
+fun NoteBox(text: String, tone: NoteTone, modifier: Modifier = Modifier) {
+    val colors = S4Theme.colors
+    val (fill, textColor, glyphColor) = when (tone) {
+        NoteTone.Error -> Triple(colors.roseWash, colors.rose, colors.rose)
+        NoteTone.Warning -> Triple(colors.sparkWash, colors.ink, colors.sparkText)
+        NoteTone.Success -> Triple(colors.raised, colors.ink, colors.vault)
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(fill, MaterialTheme.shapes.medium)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = when (tone) {
+                NoteTone.Error -> Icons.Outlined.ErrorOutline
+                NoteTone.Warning -> Icons.Outlined.WarningAmber
+                NoteTone.Success -> Icons.Outlined.CheckCircle
+            },
+            contentDescription = null,
+            tint = glyphColor,
+            modifier = Modifier.padding(top = 1.dp).size(20.dp),
+        )
+        Text(text = text, style = S4Type.body, color = textColor)
+    }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PassphraseField
@@ -251,27 +274,23 @@ fun PassphraseField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    OutlinedTextField(
+    ClearAirField(
         value           = value,
         onValueChange   = onValueChange,
         enabled         = enabled,
-        label           = { Text(stringResource(R.string.passphrase_label)) },
-        placeholder     = { Text(stringResource(R.string.passphrase_placeholder)) },
-        supportingText  = { Text(stringResource(R.string.passphrase_supporting)) },
+        label           = stringResource(R.string.passphrase_label),
+        placeholder     = stringResource(R.string.passphrase_placeholder),
+        supportingText  = stringResource(R.string.passphrase_supporting),
         singleLine      = true,
         keyboardOptions = SecretKeyboardOptions,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon    = {
-            TextButton(onClick = onToggleVisible, enabled = enabled) {
-                Text(
-                    text  = if (visible) stringResource(R.string.hide) else stringResource(R.string.show),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+        trailing        = {
+            TextAction(
+                label = if (visible) stringResource(R.string.hide) else stringResource(R.string.show),
+                onClick = onToggleVisible,
+                enabled = enabled,
+            )
         },
-        shape   = MaterialTheme.shapes.small,
-        colors  = s4TextFieldColors(),
         // Shown or masked, it stays out of the accessibility tree (#26): a
         // service can press Show itself.
         modifier = Modifier
@@ -290,110 +309,77 @@ fun PassphraseField(
 /** A tappable word-suggestion pill (BIP-39 or SLIP-39). */
 @Composable
 fun SuggestionChip(word: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = S4Theme.colors
     Surface(
         onClick  = onClick,
-        shape    = MaterialTheme.shapes.extraSmall,
-        color    = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border   = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape    = CapsuleShape,
+        color    = colors.island,
+        border   = BorderStroke(1.dp, colors.hairline),
         // A suggestion repeats the secret being typed (#26).
         modifier = Modifier.clearAndSetSemantics {}.then(modifier),
     ) {
-        Text(
-            text     = word,
-            modifier = Modifier.clearAndSetSemantics {}.padding(horizontal = 12.dp, vertical = 7.dp),
-            style    = MonoMeta.value,
-            color    = MaterialTheme.colorScheme.primary,
-        )
+        Box(Modifier.heightIn(min = 36.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text     = word,
+                modifier = Modifier.clearAndSetSemantics {},
+                style    = S4Type.data,
+                color    = colors.ink,
+            )
+        }
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// InfoRow  (new — used inside cards for labelled data)
+// ShareIndexBadge
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** A labelled row: "Label" on the left, `value` on the right with mono treatment. */
-@Composable
-fun InfoRow(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    valueColor: Color = Color.Unspecified,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment     = Alignment.Top,
-    ) {
-        Text(
-            text  = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text  = value,
-            style = MonoMeta.value,
-            color = if (valueColor == Color.Unspecified) MaterialTheme.colorScheme.onSurface else valueColor,
-        )
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// ShareIndexBadge  (new — numbered circle for share cards)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * A small filled circle with a share index number — used as a visual anchor
- * on each share card to make scanning and counting shares effortless.
- */
+/** The share number in a raised disc, the anchor for counting share cards. */
 @Composable
 fun ShareIndexBadge(index: Int, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .size(28.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
+            .size(32.dp)
+            .background(S4Theme.colors.raised, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text  = "$index",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
+        Text(text = "$index", style = S4Type.value, color = S4Theme.colors.ink)
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SectionCard  (new — wraps a content block with a labelled top-left eyebrow)
+// SectionCard
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * A card container with an optional mono-style eyebrow label.
- * Used for the T/N config card, passphrase card, and result cards.
+ * An island: a rounded, hairline-edged block with an optional eyebrow. A
+ * stronger [edge] sets one share apart from the next.
  */
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
     eyebrow: String? = null,
+    edge: BorderStroke = BorderStroke(1.dp, S4Theme.colors.hairline),
+    spacing: Dp = 12.dp,
     content: @Composable () -> Unit,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape    = MaterialTheme.shapes.medium,
-        color    = MaterialTheme.colorScheme.surfaceContainer,
-        border   = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 0.dp,
+        shape    = MaterialTheme.shapes.large,
+        color    = S4Theme.colors.island,
+        border   = edge,
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             eyebrow?.let {
                 Text(
                     text  = it.uppercase(),
-                    style = MonoMeta.value,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = S4Type.eyebrow,
+                    color = S4Theme.colors.ink2,
                 )
+                Spacer(Modifier.height(12.dp))
             }
-            content()
+            Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+                content()
+            }
         }
     }
 }
@@ -402,21 +388,10 @@ fun SectionCard(
 // WarningBanner
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Amber-tinted informational panel — less severe than ErrorBanner. */
+/** Amber warning note, less severe than ErrorBanner. */
 @Composable
 fun WarningBanner(text: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color    = MaterialTheme.colorScheme.tertiaryContainer,
-        shape    = MaterialTheme.shapes.small,
-    ) {
-        Text(
-            text     = text,
-            style    = MaterialTheme.typography.bodySmall,
-            color    = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-        )
-    }
+    NoteBox(text, NoteTone.Warning, modifier)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -437,23 +412,15 @@ fun ClipboardRiskDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ClearAirDialog(
+        title = title,
+        text = message,
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(message) },
-        confirmButton = {
-            TextButton(
-                onClick  = onConfirm,
-                modifier = Modifier.testTag("confirmClipboardCopy"),
-            ) {
-                Text(stringResource(R.string.copy_anyway))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
+        confirmLabel = stringResource(R.string.copy_anyway),
+        onConfirm = onConfirm,
+        confirmTestTag = "confirmClipboardCopy",
+        dismissLabel = stringResource(R.string.cancel),
+        onDismiss = onDismiss,
     )
 }
 

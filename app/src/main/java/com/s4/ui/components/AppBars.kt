@@ -16,186 +16,194 @@
 
 package com.s4.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.s4.R
 import com.s4.navigation.Routes
 import com.s4.ui.icons.RestoreIcon
+import com.s4.ui.icons.SettingsSlidersIcon
 import com.s4.ui.icons.SplitIcon
-import com.s4.ui.theme.MonoMeta
+import com.s4.ui.theme.S4Motion
+import com.s4.ui.theme.S4Theme
+import com.s4.ui.theme.S4Type
+import com.s4.ui.theme.pressScale
 
-/** Header bar: brand header mark with app name and hairline separator. */
+/** Header bar: the S4 tile, the app name and, where it applies, settings. */
 @Composable
 fun S4HeaderBar(
     showSettings: Boolean = true,
     onSettingsClick: (() -> Unit)? = null,
 ) {
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant
-
+    val colors = S4Theme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(surfaceColor)
+            .background(colors.paper)
             .statusBarsPadding(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 12.dp),
+                .heightIn(min = 64.dp)
+                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(26.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = MaterialTheme.shapes.extraSmall,
-                    ),
+                    .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
+                    .background(colors.brandTile, MaterialTheme.shapes.small)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text  = stringResource(R.string.app_name),
-                    style = MonoMeta.value.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.sp,
-                        letterSpacing = 0.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    text = stringResource(R.string.app_name),
+                    style = S4Type.brand,
+                    color = colors.onBrandTile,
                 )
             }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text  = stringResource(R.string.header_brand_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = stringResource(R.string.header_brand_title),
+                    style = S4Type.rowTitle,
+                    color = colors.ink,
                 )
                 Text(
-                    text  = stringResource(R.string.header_brand_subtitle),
-                    style = MonoMeta.value,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.header_brand_subtitle),
+                    style = S4Type.meta,
+                    color = colors.ink2,
                 )
             }
 
             if (showSettings && onSettingsClick != null) {
-                androidx.compose.material3.IconButton(
+                IconButton(
                     onClick = onSettingsClick,
-                    modifier = Modifier.size(36.dp).testTag("settingsButton"),
+                    modifier = Modifier.size(48.dp).testTag("settingsButton"),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Settings,
+                        imageVector = SettingsSlidersIcon,
                         contentDescription = stringResource(R.string.nav_settings),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = colors.ink,
                     )
                 }
             }
         }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(outlineColor),
-        )
     }
 }
 
-/** Authentic Material 3 Bottom Navigation Bar for Split / Restore. */
+/** Bottom tab bar for Split and Restore. */
 @Composable
 fun S4BottomNavigationBar(selectedTab: String?, onSelect: (String) -> Unit) {
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant
-
+    val colors = S4Theme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(surfaceColor)
+            .background(colors.paper)
             .navigationBarsPadding(),
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(1.dp)
-                .background(outlineColor),
-        )
-        NavigationBar(
-            containerColor = surfaceColor,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth(),
+                .heightIn(min = 58.dp)
+                .drawBehind {
+                    drawLine(colors.hairline, Offset.Zero, Offset(size.width, 0f), 2.dp.toPx())
+                }
+                .padding(horizontal = 4.dp)
+                .selectableGroup(),
         ) {
-            NavigationBarItem(
+            Tab(
+                label = stringResource(R.string.nav_split),
+                icon = SplitIcon,
                 selected = selectedTab == Routes.SPLIT,
                 onClick = { onSelect(Routes.SPLIT) },
-                icon = {
-                    Icon(
-                        imageVector = SplitIcon,
-                        contentDescription = stringResource(R.string.nav_split),
-                    )
-                },
-                label = {
-                    Text(
-                        text = stringResource(R.string.nav_split),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                },
-                colors = navItemColors(),
                 modifier = Modifier.testTag("tabSplit"),
             )
-            NavigationBarItem(
+            Tab(
+                label = stringResource(R.string.nav_restore),
+                icon = RestoreIcon,
                 selected = selectedTab == Routes.RESTORE,
                 onClick = { onSelect(Routes.RESTORE) },
-                icon = {
-                    Icon(
-                        imageVector = RestoreIcon,
-                        contentDescription = stringResource(R.string.nav_restore),
-                    )
-                },
-                label = {
-                    Text(
-                        text = stringResource(R.string.nav_restore),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                },
-                colors = navItemColors(),
                 modifier = Modifier.testTag("tabRestore"),
             )
         }
     }
 }
 
+/** One tab. The active one carries a spark diamond and a bold label, so it never rests on colour alone. */
 @Composable
-private fun navItemColors() = NavigationBarItemDefaults.colors(
-    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-    selectedTextColor = MaterialTheme.colorScheme.primary,
-    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-)
+private fun RowScope.Tab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = S4Theme.colors
+    val tint = if (selected) colors.ink else colors.ink2
+    val spark by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(S4Motion.TAB_MILLIS),
+        label = "tabSpark",
+    )
+    val source = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .weight(1f)
+            .selectable(
+                selected = selected,
+                interactionSource = source,
+                indication = ripple(bounded = false),
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .pressScale(source)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.size(6.dp).graphicsLayer { alpha = spark; rotationZ = 45f }.background(colors.spark))
+        // The label beside it names the tab, so the icon adds nothing to the tree.
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(23.dp))
+        Text(
+            text = label,
+            style = S4Type.tab.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold),
+            color = tint,
+        )
+    }
+}

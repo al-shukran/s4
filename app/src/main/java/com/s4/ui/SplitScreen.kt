@@ -20,19 +20,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,19 +40,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.s4.R
 import com.s4.bip39.Bip39
 import com.s4.crypto.ShareCodec
@@ -64,10 +57,15 @@ import com.s4.data.repository.PinRepository
 import com.s4.data.repository.SessionRepository
 import com.s4.data.session.SessionCodeGenerator
 import com.s4.model.SplitParams
+import com.s4.ui.components.ClearAirDialog
+import com.s4.ui.components.ClearAirField
+import com.s4.ui.components.FingerprintLine
 import com.s4.ui.components.S4HeaderBar
+import com.s4.ui.components.StopSlider
+import com.s4.ui.components.TextAction
 import com.s4.ui.pin.PinVerifyDialog
-import com.s4.ui.theme.MonoMeta
-import com.s4.ui.theme.RobotoMono
+import com.s4.ui.theme.S4Theme
+import com.s4.ui.theme.S4Type
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -163,8 +161,8 @@ fun SplitScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             ScreenHeader(
                 title    = stringResource(R.string.split_title),
@@ -210,98 +208,75 @@ fun SplitScreen(
 
             ErrorBanner(splitError.orEmpty())
 
-            ActionButton(
-                label        = stringResource(R.string.split_into, shareCount),
-                loadingLabel = stringResource(R.string.splitting),
-                busy         = busy,
-                enabled      = validationError == null,
-                onClick      = {
-                    if (validationError == null) {
-                        val words = decodeWords(inputMode, mnemonic.text, entropyHex)
-                        viewModel.split(
-                            params             = SplitParams(threshold, shareCount),
-                            words              = words,
-                            passphrase         = passphrase,
-                            passphraseLocation = passphraseLocation,
-                        )
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("confirmButton"),
-            )
-
-            TextButton(
-                onClick  = onOpenGuide,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("openGuideSplit"),
-            ) {
-                Text(
-                    stringResource(R.string.recovery_guide),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column {
+                ActionButton(
+                    label        = stringResource(R.string.split_into, shareCount),
+                    loadingLabel = stringResource(R.string.splitting),
+                    busy         = busy,
+                    enabled      = validationError == null,
+                    onClick      = {
+                        if (validationError == null) {
+                            val words = decodeWords(inputMode, mnemonic.text, entropyHex)
+                            viewModel.split(
+                                params             = SplitParams(threshold, shareCount),
+                                words              = words,
+                                passphrase         = passphrase,
+                                passphraseLocation = passphraseLocation,
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("confirmButton"),
                 )
-            }
-
-            TextButton(
-                onClick  = { showResumeDialog = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("resumeButton"),
-            ) {
-                Text(
-                    stringResource(R.string.resume),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Spacer(Modifier.height(8.dp))
+                TextAction(
+                    label    = stringResource(R.string.recovery_guide),
+                    onClick  = onOpenGuide,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("openGuideSplit"),
+                )
+                TextAction(
+                    label    = stringResource(R.string.resume),
+                    onClick  = { showResumeDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("resumeButton"),
                 )
             }
 
             if (showResumeDialog) {
-                AlertDialog(
+                ClearAirDialog(
+                    title = stringResource(R.string.resume_dialog_title),
                     onDismissRequest = { showResumeDialog = false },
-                    title = { Text(stringResource(R.string.resume_dialog_title)) },
-                    text = {
+                    confirmLabel = if (isResuming) stringResource(R.string.resuming) else stringResource(R.string.resume_submit),
+                    onConfirm = submitResume,
+                    confirmEnabled = !isResuming,
+                    confirmTestTag = "resumeSubmit",
+                    dismissLabel = stringResource(R.string.cancel),
+                    onDismiss = { showResumeDialog = false },
+                    content = {
                         ShieldDialogWindow()
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = resumeCode,
-                                onValueChange = { input ->
-                                    resumeCode = input
-                                        .uppercase()
-                                        .filter { SessionCodeGenerator.isAllowedChar(it) }
-                                        .take(SessionCodeGenerator.CODE_LENGTH)
-                                    resumeError = null
-                                },
-                                label = { Text(stringResource(R.string.resume_code_label)) },
-                                placeholder = { Text(stringResource(R.string.resume_code_placeholder)) },
-                                supportingText = resumeError?.let { error ->
-                                    { Text(error, color = MaterialTheme.colorScheme.error) }
-                                },
-                                isError = resumeError != null,
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
-                                shape = MaterialTheme.shapes.small,
-                                colors = s4TextFieldColors(),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("resumeCodeInput"),
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = submitResume,
-                            enabled = !isResuming,
-                            modifier = Modifier.testTag("resumeSubmit"),
-                        ) {
-                            Text(
-                                if (isResuming) stringResource(R.string.resuming) else stringResource(R.string.resume_submit),
-                            )
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showResumeDialog = false }) {
-                            Text(stringResource(R.string.cancel))
-                        }
+                        ClearAirField(
+                            value = resumeCode,
+                            onValueChange = { input ->
+                                resumeCode = input
+                                    .uppercase()
+                                    .filter { SessionCodeGenerator.isAllowedChar(it) }
+                                    .take(SessionCodeGenerator.CODE_LENGTH)
+                                resumeError = null
+                            },
+                            label = stringResource(R.string.resume_code_label),
+                            placeholder = stringResource(R.string.resume_code_placeholder),
+                            supportingText = resumeError,
+                            isError = resumeError != null,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("resumeCodeInput"),
+                        )
                     },
                 )
             }
@@ -338,7 +313,7 @@ private fun SecretInputSection(
     onMnemonicChange: (TextFieldValue) -> Unit,
     onEntropyHexChange: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val entropyLabel = stringResource(R.string.entropy_label)
         when (inputMode) {
             SecretInputMode.MNEMONIC -> MnemonicInput(
@@ -348,22 +323,15 @@ private fun SecretInputSection(
                 validationError = validationError,
             )
 
-            SecretInputMode.ENTROPY_HEX -> OutlinedTextField(
+            SecretInputMode.ENTROPY_HEX -> ClearAirField(
                 value         = entropyHex,
                 onValueChange = onEntropyHexChange,
-                label         = { Text(entropyLabel) },
-                placeholder   = { Text(stringResource(R.string.entropy_placeholder)) },
-                supportingText = {
-                    Text(
-                        if (showError) validationError.orEmpty()
-                        else stringResource(R.string.entropy_supporting)
-                    )
-                },
+                label         = entropyLabel,
+                placeholder   = stringResource(R.string.entropy_placeholder),
+                supportingText = if (showError) validationError.orEmpty() else stringResource(R.string.entropy_supporting),
                 isError    = showError,
                 singleLine = true,
                 keyboardOptions = SecretKeyboardOptions,
-                shape      = MaterialTheme.shapes.small,
-                colors     = s4TextFieldColors(),
                 modifier   = Modifier
                     .secretInputSemantics(stringResource(R.string.secret_hidden_format, entropyLabel))
                     .fillMaxWidth()
@@ -372,24 +340,20 @@ private fun SecretInputSection(
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(
+            TextAction(
+                label = stringResource(
+                    if (inputMode == SecretInputMode.MNEMONIC) R.string.use_entropy_hex
+                    else R.string.use_seed_phrase
+                ),
                 onClick = {
                     onInputModeChange(
                         if (inputMode == SecretInputMode.MNEMONIC) SecretInputMode.ENTROPY_HEX
                         else SecretInputMode.MNEMONIC
                     )
                 },
+                style = S4Type.meta,
                 modifier = Modifier.testTag("toggleInputMode"),
-            ) {
-                Text(
-                    text = stringResource(
-                        if (inputMode == SecretInputMode.MNEMONIC) R.string.use_entropy_hex
-                        else R.string.use_seed_phrase
-                    ),
-                    style = MonoMeta.value,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            )
         }
     }
 }
@@ -405,44 +369,31 @@ private fun PassphraseDetailSection(
     onPassphraseLocationChange: (String) -> Unit,
 ) {
     val fingerprintPrefix = stringResource(R.string.fingerprint_prefix)
-    SectionCard(eyebrow = stringResource(R.string.passphrase_details)) {
+    SectionCard(eyebrow = stringResource(R.string.passphrase_details), spacing = 0.dp) {
         fingerprint?.let { fp ->
-            Text(
-                text = buildAnnotatedString {
-                    append(fingerprintPrefix)
-                    withStyle(
-                        SpanStyle(
-                            fontFamily    = RobotoMono,
-                            fontWeight    = FontWeight.Bold,
-                            color         = MaterialTheme.colorScheme.primary,
-                            letterSpacing = 1.0.sp,
-                        ),
-                    ) { append(fp) }
-                },
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            FingerprintLine(fingerprintPrefix, fp)
+            Spacer(Modifier.height(12.dp))
         }
         Text(
             stringResource(R.string.passphrase_fp_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = S4Type.small,
+            color = S4Theme.colors.ink2,
         )
+        Spacer(Modifier.height(8.dp))
         Text(
             stringResource(R.string.passphrase_not_sharded),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
+            style = S4Type.small,
+            color = S4Theme.colors.rose,
         )
+        Spacer(Modifier.height(16.dp))
         val locationLabel = stringResource(R.string.passphrase_location_label)
-        OutlinedTextField(
+        ClearAirField(
             value           = passphraseLocation,
             onValueChange   = onPassphraseLocationChange,
-            label           = { Text(locationLabel) },
-            placeholder     = { Text(stringResource(R.string.passphrase_location_placeholder)) },
+            label           = locationLabel,
+            placeholder     = stringResource(R.string.passphrase_location_placeholder),
             singleLine      = true,
             keyboardOptions = SecretKeyboardOptions,
-            shape           = MaterialTheme.shapes.small,
-            colors          = s4TextFieldColors(),
             modifier        = Modifier
                 .secretInputSemantics(stringResource(R.string.secret_hidden_format, locationLabel))
                 .fillMaxWidth(),
@@ -461,33 +412,29 @@ private fun ShareConfigSection(
     onShareCountChange: (Float) -> Unit,
     onThresholdChange: (Float) -> Unit,
 ) {
-    SectionCard(eyebrow = stringResource(R.string.config_eyebrow)) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SliderHeading(stringResource(R.string.total_shares), shareCount)
-            Slider(
-                value          = shareCount.toFloat(),
-                onValueChange  = onShareCountChange,
-                valueRange = 2f..SplitParams.MAX_SHARES.toFloat(),
-                steps      = SplitParams.MAX_SHARES - 3,
-                colors     = s4SliderColors(),
-                modifier   = Modifier.testTag("shareCount"),
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SliderHeading(stringResource(R.string.restore_threshold), threshold)
-            Slider(
-                value         = threshold.toFloat(),
-                onValueChange = onThresholdChange,
-                valueRange    = 1f..shareCount.toFloat(),
-                steps         = (shareCount - 2).coerceAtLeast(0),
-                colors        = s4SliderColors(),
-                modifier      = Modifier.testTag("threshold"),
-            )
-        }
+    SectionCard(eyebrow = stringResource(R.string.config_eyebrow), spacing = 0.dp) {
+        SliderHeading(stringResource(R.string.total_shares), shareCount)
+        StopSlider(
+            value          = shareCount.toFloat(),
+            onValueChange  = onShareCountChange,
+            valueRange = 2f..SplitParams.MAX_SHARES.toFloat(),
+            steps      = SplitParams.MAX_SHARES - 3,
+            modifier   = Modifier.testTag("shareCount"),
+        )
+        Spacer(Modifier.height(8.dp))
+        SliderHeading(stringResource(R.string.restore_threshold), threshold)
+        StopSlider(
+            value         = threshold.toFloat(),
+            onValueChange = onThresholdChange,
+            valueRange    = 1f..shareCount.toFloat(),
+            steps         = (shareCount - 2).coerceAtLeast(0),
+            modifier      = Modifier.testTag("threshold"),
+        )
+        Spacer(Modifier.height(8.dp))
         Text(
             stringResource(R.string.any_of_shares, threshold, shareCount),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = S4Type.small,
+            color = S4Theme.colors.ink2,
         )
     }
 }
@@ -504,7 +451,7 @@ private fun MnemonicInput(
     showError: Boolean,
     validationError: String?,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val typedCount = remember(value.text) {
             value.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
         }
@@ -516,22 +463,17 @@ private fun MnemonicInput(
             else Bip39.words.filter { it.startsWith(currentWord) }.take(4)
         }
 
-        OutlinedTextField(
+        ClearAirField(
             value          = value,
             onValueChange  = onValueChange,
-            label          = { Text(seedLabel) },
-            placeholder    = { Text(stringResource(R.string.seed_phrase_placeholder)) },
-            supportingText = {
-                Text(
-                    if (showError) validationError.orEmpty()
-                    else pluralStringResource(R.plurals.words_typed, typedCount, typedCount)
-                )
-            },
+            label          = seedLabel,
+            placeholder    = stringResource(R.string.seed_phrase_placeholder),
+            supportingText = if (showError) validationError.orEmpty()
+                else pluralStringResource(R.plurals.words_typed, typedCount, typedCount),
             isError  = showError,
+            singleLine = false,
             minLines = 3,
             keyboardOptions = SecretKeyboardOptions,
-            shape    = MaterialTheme.shapes.small,
-            colors   = s4TextFieldColors(),
             modifier = Modifier
                 .secretInputSemantics(stringResource(R.string.secret_hidden_format, seedLabel))
                 .fillMaxWidth()
@@ -563,7 +505,7 @@ private fun MnemonicInput(
 // SliderHeading
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** "Total shares: **6**" with the number in mono primary. */
+/** "Total shares: **6**" with the number in the data face. */
 @Composable
 private fun SliderHeading(prefix: String, value: Int) {
     Text(
@@ -572,33 +514,15 @@ private fun SliderHeading(prefix: String, value: Int) {
             append(": ")
             withStyle(
                 SpanStyle(
-                    fontFamily  = RobotoMono,
-                    fontWeight  = FontWeight.Bold,
-                    color       = MaterialTheme.colorScheme.primary,
-                    fontSize    = MaterialTheme.typography.titleMedium.fontSize,
+                    fontFamily = S4Type.value.fontFamily,
+                    fontWeight = S4Type.value.fontWeight,
                 ),
             ) { append(value.toString()) }
         },
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
+        style = S4Type.rowTitle,
+        color = S4Theme.colors.ink,
     )
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Slider colours
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun s4SliderColors() = SliderDefaults.colors(
-    thumbColor              = MaterialTheme.colorScheme.primary,
-    activeTrackColor        = MaterialTheme.colorScheme.primary,
-    inactiveTrackColor      = MaterialTheme.colorScheme.outlineVariant,
-    activeTickColor         = Color.Transparent,
-    inactiveTickColor       = Color.Transparent,
-    disabledThumbColor      = MaterialTheme.colorScheme.onSurfaceVariant,
-    disabledActiveTrackColor  = MaterialTheme.colorScheme.onSurfaceVariant,
-    disabledInactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
-)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Validation / decode helpers

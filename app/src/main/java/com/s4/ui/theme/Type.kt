@@ -17,175 +17,89 @@
 package com.s4.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.s4.R
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Font families
-// ─────────────────────────────────────────────────────────────────────────────
+// Three faces: Archivo at width 114 for headings and actions, Archivo at width
+// 92 for reading, JetBrains Mono for secrets, codes and data, so that
+// look-alike characters stay distinct when copied by hand.
 
-/** Roboto Mono — data, chips, eyebrows, fingerprints, share text. */
-val RobotoMono = FontFamily(
-    Font(R.font.roboto_mono_400, FontWeight.Normal),
-    Font(R.font.roboto_mono_500, FontWeight.Medium),
-    Font(R.font.roboto_mono_600, FontWeight.SemiBold),
-    Font(R.font.roboto_mono_700, FontWeight.Bold),
+@OptIn(ExperimentalTextApi::class)
+private fun archivo(width: Float) = FontFamily(
+    listOf(400, 600, 700).map { weight ->
+        Font(
+            R.font.archivo_variable,
+            FontWeight(weight),
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width)),
+        )
+    },
 )
 
-/**
- * Default system sans — tighter line heights and crisper letter-spacing than
- * the stock M3 defaults for a more intentional editorial feel.
- */
-private val Sans = FontFamily.Default
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Typography scale
-// ─────────────────────────────────────────────────────────────────────────────
-
-val S4Typography = Typography(
-    // Used for brand/hero moments — not used yet, kept for future.
-    displayLarge = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Black,
-        fontSize = 52.sp,
-        lineHeight = 58.sp,
-        letterSpacing = (-1.0).sp,
-    ),
-    displayMedium = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Bold,
-        fontSize = 40.sp,
-        lineHeight = 46.sp,
-        letterSpacing = (-0.75).sp,
-    ),
-    displaySmall = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp,
-    ),
-    // Screen title (ScreenHeader uses this).
-    headlineLarge = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.5).sp,
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.25).sp,
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.25).sp,
-    ),
-    titleLarge = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-        letterSpacing = (-0.1).sp,
-    ),
-    titleMedium = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-    ),
-    titleSmall = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 25.sp,
-        letterSpacing = 0.1.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.1.sp,
-    ),
-    bodySmall = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.2.sp,
-    ),
-    labelLarge = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp,
-    ),
-    labelMedium = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.4.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = Sans,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp,
-    ),
+@OptIn(ExperimentalTextApi::class)
+private fun jetBrainsMono() = FontFamily(
+    listOf(400, 500, 600, 700).map { weight ->
+        Font(
+            R.font.jetbrains_mono_variable,
+            FontWeight(weight),
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+        )
+    },
 )
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Mono meta — for the data / eyebrow / chip / fingerprint layer.
-// Applied directly (not via MaterialTheme.typography) to keep it distinct.
-// ─────────────────────────────────────────────────────────────────────────────
+/** The Clear Air type scale. */
+object S4Type {
+    private val wide = archivo(width = 114f)
+    private val narrow = archivo(width = 92f)
+    private val mono = jetBrainsMono()
 
-object MonoMeta {
-    /** Chip label, slider heading value, top-bar eyebrow. */
-    val value = TextStyle(
-        fontFamily = RobotoMono,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.6.sp,
+    private fun style(family: FontFamily, weight: Int, size: Double, line: Int, tracking: Double = 0.0) = TextStyle(
+        fontFamily = family,
+        fontWeight = FontWeight(weight),
+        fontSize = size.sp,
+        lineHeight = line.sp,
+        letterSpacing = tracking.em,
     )
 
-    /** Multi-line data blocks: share mnemonics, guide text, seed words. */
-    val data = TextStyle(
-        fontFamily = RobotoMono,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 21.sp,
-        letterSpacing = 0.2.sp,
-        textAlign = TextAlign.Start,
-    )
+    val display = style(wide, 700, 30.0, 34, -0.03)
+    val titleL = style(wide, 700, 20.0, 25, -0.02)
+    val rowTitle = style(wide, 600, 15.0, 20)
+    val button = style(wide, 600, 15.5, 20)
+    val body = style(narrow, 400, 15.0, 22)
+    val small = style(narrow, 400, 13.0, 18)
+    val label = style(narrow, 600, 13.0, 18)
+    val tab = style(narrow, 600, 11.0, 13)
+    val eyebrow = style(narrow, 600, 11.0, 14, 0.09)
+    val input = style(mono, 400, 15.0, 24)
+    val data = style(mono, 400, 14.0, 24)
+    val word = style(mono, 500, 14.0, 22)
+    val wordIndex = style(mono, 500, 11.0, 16)
+    val guide = style(mono, 400, 13.0, 20)
+    val meta = style(mono, 500, 12.0, 16)
+    val value = style(mono, 600, 15.0, 20, 0.02)
+    val code = style(mono, 700, 26.0, 32, 0.12)
+    val brand = style(mono, 700, 13.0, 16)
+}
 
-    /** Fingerprint / hash display — slightly bolder. */
-    val fingerprint = TextStyle(
-        fontFamily = RobotoMono,
-        fontWeight = FontWeight.Bold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 1.0.sp,
+/** The same scale on the Material 3 roles the stock components read. */
+val S4Typography = Typography().run {
+    copy(
+        headlineMedium = S4Type.display,
+        headlineSmall = S4Type.titleL,
+        titleLarge = S4Type.titleL,
+        titleMedium = S4Type.rowTitle,
+        titleSmall = S4Type.rowTitle,
+        bodyLarge = S4Type.input,
+        bodyMedium = S4Type.body,
+        bodySmall = S4Type.small,
+        labelLarge = S4Type.button,
+        labelMedium = S4Type.label,
+        labelSmall = S4Type.tab,
     )
 }

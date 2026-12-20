@@ -123,4 +123,6 @@
         <item quantity="one">%d word typed — SLIP-39 shares are 20–33 words each</item>
         <item quantity="other">%d words typed — SLIP-39 shares are 20–33 words each</item>
     </plurals>
+    <!-- What a screen reader says for a field in error, as a Material text field does -->
+    <string name="field_error_announcement">Invalid input</string>
 </resources>

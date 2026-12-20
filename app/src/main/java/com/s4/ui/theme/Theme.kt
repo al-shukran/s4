@@ -16,105 +16,74 @@
 
 package com.s4.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Color schemes — static (no dynamic color).  Dynamic color is disabled so the
-// brand identity is preserved regardless of the user's system wallpaper.
-// ─────────────────────────────────────────────────────────────────────────────
+/** The S4 tokens that Material 3 has no role for. */
+object S4Theme {
+    val colors: S4Palette
+        @Composable @ReadOnlyComposable
+        get() = LocalS4Palette.current
+}
 
-private val DarkColorScheme = darkColorScheme(
-    primary                = DarkPrimary,           // Indigo400 #818CF8
-    onPrimary              = Color(0xFF0E0F1A),
-    primaryContainer       = Indigo900,             // #1E1B4B
-    onPrimaryContainer     = Indigo100,             // #E0E7FF
-    secondary              = DarkSecondary,
-    onSecondary            = Color(0xFF0E0F1A),
-    secondaryContainer     = Color(0xFF222440),
-    onSecondaryContainer   = Color(0xFFC8CCEC),
-    tertiary               = DarkTertiary,          // Teal400
-    onTertiary             = Teal900,
-    tertiaryContainer      = Color(0xFF0A2C2A),
-    onTertiaryContainer    = Color(0xFFB2E8E3),
-    error                  = DarkError,
-    onError                = Color(0xFF1A0700),
-    errorContainer         = Color(0xFF5C1A12),
-    onErrorContainer       = Color(0xFFFFDAD6),
-    background             = DarkBg,
-    onBackground           = DarkOnBg,
-    surface                = DarkSurface,
-    onSurface              = DarkOnBg,
-    surfaceVariant         = DarkSurfaceVariant,
-    onSurfaceVariant       = DarkOnSurfaceVariant,
-    surfaceContainerLowest = DarkSurfaceContainerLowest,
-    surfaceContainerLow    = DarkSurfaceContainerLow,
-    surfaceContainer       = DarkSurfaceContainer,
-    surfaceContainerHigh   = DarkSurfaceContainerHigh,
-    surfaceContainerHighest= DarkSurfaceContainerHighest,
-    outline                = DarkOutline,
-    outlineVariant         = DarkOutlineVariant,
-    inverseSurface         = DarkOnBg,
-    inverseOnSurface       = DarkBg,
-    inversePrimary         = Indigo600,
-    scrim                  = Color.Black,
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary                = LightPrimary,          // Indigo500 #6366F1
-    onPrimary              = Color.White,
-    primaryContainer       = Indigo100,             // #E0E7FF
-    onPrimaryContainer     = Indigo900,
-    secondary              = LightSecondary,
-    onSecondary            = Color.White,
-    secondaryContainer     = Color(0xFFE4E5F4),
-    onSecondaryContainer   = Color(0xFF1A1C35),
-    tertiary               = LightTertiary,
-    onTertiary             = Color.White,
-    tertiaryContainer      = Color(0xFFCCFBF1),
-    onTertiaryContainer    = Teal900,
-    error                  = LightError,
-    onError                = Color.White,
-    errorContainer         = Color(0xFFFFDAD6),
-    onErrorContainer       = Color(0xFF410002),
-    background             = LightBg,
-    onBackground           = LightOnBg,
-    surface                = LightSurface,
-    onSurface              = LightOnBg,
-    surfaceVariant         = LightSurfaceVariant,
-    onSurfaceVariant       = LightOnSurfaceVariant,
-    surfaceContainerLowest = LightSurfaceContainerLowest,
-    surfaceContainerLow    = LightSurfaceContainerLow,
-    surfaceContainer       = LightSurfaceContainer,
-    surfaceContainerHigh   = LightSurfaceContainerHigh,
-    surfaceContainerHighest= LightSurfaceContainerHighest,
-    outline                = LightOutline,
-    outlineVariant         = LightOutlineVariant,
-    inverseSurface         = Color(0xFF1F2230),
-    inverseOnSurface       = LightBg,
-    inversePrimary         = Indigo400,
-    scrim                  = Color(0xFF0E0F1A),
+/** Maps the palette onto the Material 3 roles the stock components read. */
+private fun S4Palette.scheme(base: ColorScheme): ColorScheme = base.copy(
+    primary = primary,
+    onPrimary = onPrimary,
+    primaryContainer = raised,
+    onPrimaryContainer = ink,
+    inversePrimary = vault,
+    secondary = ink2,
+    onSecondary = paper,
+    secondaryContainer = raised,
+    onSecondaryContainer = ink,
+    tertiary = ink2,
+    onTertiary = paper,
+    tertiaryContainer = sparkWash,
+    onTertiaryContainer = ink,
+    error = rose,
+    onError = onRose,
+    errorContainer = roseWash,
+    onErrorContainer = rose,
+    background = paper,
+    onBackground = ink,
+    surface = paper,
+    onSurface = ink,
+    surfaceVariant = raised,
+    onSurfaceVariant = ink2,
+    surfaceContainerLowest = island,
+    surfaceContainerLow = island,
+    surfaceContainer = island,
+    surfaceContainerHigh = island,
+    surfaceContainerHighest = raised,
+    outline = edge,
+    outlineVariant = hairline,
+    inverseSurface = ink,
+    inverseOnSurface = paper,
 )
 
 /**
- * S4 theme. Dynamic colour is intentionally disabled — the brand identity
- * (indigo primary, deep-space dark, warm-white light) must be consistent
- * across all devices and wallpapers for a security-critical app.
+ * S4 theme. Dynamic colour is intentionally disabled: the palette must be the
+ * same on every device and wallpaper for a security-critical app.
  */
 @Composable
 fun S4Theme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        typography  = S4Typography,
-        shapes      = S4Shapes,
-        content     = content,
-    )
+    val palette = if (darkTheme) S4NightPalette else S4DayPalette
+    CompositionLocalProvider(LocalS4Palette provides palette) {
+        MaterialTheme(
+            colorScheme = palette.scheme(if (darkTheme) darkColorScheme() else lightColorScheme()),
+            typography = S4Typography,
+            shapes = S4Shapes,
+            content = content,
+        )
+    }
 }

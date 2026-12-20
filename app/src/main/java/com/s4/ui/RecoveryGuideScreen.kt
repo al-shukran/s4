@@ -18,14 +18,14 @@ package com.s4.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,14 +33,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.s4.R
 import com.s4.guide.RecoveryGuide
+import com.s4.ui.components.ActionTone
 import com.s4.ui.components.S4HeaderBar
-import com.s4.ui.theme.MonoMeta
+import com.s4.ui.components.TextAction
+import com.s4.ui.theme.S4Theme
+import com.s4.ui.theme.S4Type
 
 /**
  * The Recovery Guide (R3) — the verbatim-copyable artifact the user hand-writes
@@ -75,7 +78,7 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 28.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             // ── Header ─────────────────────────────────────────────────────────
@@ -92,8 +95,8 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
         SectionCard(eyebrow = guideLabel) {
             Text(
                 text     = text,
-                style    = MonoMeta.data,
-                color    = MaterialTheme.colorScheme.onSurface,
+                style    = S4Type.guide,
+                color    = S4Theme.colors.ink,
                 modifier = Modifier
                     .testTag("guideText")
                     .secretSemantics(
@@ -106,25 +109,24 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
         }
 
         // ── Actions ────────────────────────────────────────────────────────
-        ActionButton(
-            label        = if (copied) stringResource(R.string.guide_copied) else stringResource(R.string.copy_guide),
-            loadingLabel = stringResource(R.string.copying),
-            busy         = false,
-            onClick      = {
-                SecretClipboard.copy(context, "S4 recovery guide", text)
-                copied = true
-            },
-            modifier  = Modifier.fillMaxWidth(),
-            touchOnly = true,
-        )
-
-        TextButton(
-            onClick  = onDone,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                stringResource(R.string.done),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column {
+            ActionButton(
+                label        = if (copied) stringResource(R.string.guide_copied) else stringResource(R.string.copy_guide),
+                loadingLabel = stringResource(R.string.copying),
+                busy         = false,
+                onClick      = {
+                    SecretClipboard.copy(context, "S4 recovery guide", text)
+                    copied = true
+                },
+                modifier  = Modifier.fillMaxWidth(),
+                touchOnly = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            TextAction(
+                label    = stringResource(R.string.done),
+                onClick  = onDone,
+                tone     = ActionTone.Quiet,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

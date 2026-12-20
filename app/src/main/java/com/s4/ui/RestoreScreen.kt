@@ -20,19 +20,18 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,20 +42,18 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.s4.R
 import com.s4.bip39.Bip39
 import com.s4.crypto.Slip39
 import com.s4.crypto.Slip39Exception
 import com.s4.crypto.Slip39Wordlist
+import com.s4.ui.components.ClearAirField
+import com.s4.ui.components.FingerprintLine
 import com.s4.ui.components.S4HeaderBar
-import com.s4.ui.theme.MonoMeta
-import com.s4.ui.theme.RobotoMono
+import com.s4.ui.components.TextAction
+import com.s4.ui.theme.S4Theme
+import com.s4.ui.theme.S4Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,8 +105,8 @@ fun RestoreScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             // ── Header ─────────────────────────────────────────────────────────
             ScreenHeader(
@@ -143,11 +140,11 @@ fun RestoreScreen(
         result?.let { res ->
             var wordsRevealed by remember(res) { mutableStateOf(false) }
             val recoveredLabel = stringResource(R.string.recovered_eyebrow)
-            SectionCard(eyebrow = recoveredLabel) {
+            SectionCard(eyebrow = recoveredLabel, spacing = 0.dp) {
                 Text(
                     text  = res.words.joinToString(" "),
-                    style = MonoMeta.data,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = S4Type.data,
+                    color = S4Theme.colors.ink,
                     modifier = Modifier
                         .testTag("recoveredWords")
                         .secretSemantics(
@@ -156,85 +153,70 @@ fun RestoreScreen(
                             onReveal    = { wordsRevealed = true },
                         ),
                 )
-
-                Text(
-                    text = buildAnnotatedString {
-                        append(
-                            if (res.passphraseUsed) fingerprintWithPassphrasePrefix else fingerprintPrefix,
-                        )
-                        withStyle(
-                            SpanStyle(
-                                fontFamily    = RobotoMono,
-                                fontWeight    = FontWeight.Bold,
-                                color         = MaterialTheme.colorScheme.primary,
-                                letterSpacing = 1.0.sp,
-                            ),
-                        ) { append(res.fingerprint) }
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                Spacer(Modifier.height(12.dp))
+                FingerprintLine(
+                    if (res.passphraseUsed) fingerprintWithPassphrasePrefix else fingerprintPrefix,
+                    res.fingerprint,
                 )
-
+                Spacer(Modifier.height(8.dp))
                 Text(
                     stringResource(
                         if (res.passphraseUsed) R.string.fingerprint_verify_passphrase
                         else R.string.fingerprint_verify
                     ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = S4Type.small,
+                    color = S4Theme.colors.ink2,
                 )
             }
         }
 
         // ── CTA ────────────────────────────────────────────────────────────
-        ActionButton(
-            label        = stringResource(R.string.restore_wallet),
-            loadingLabel = stringResource(R.string.restoring),
-            busy         = busy,
-            onClick      = {
-                busy   = true
-                error  = null
-                result = null
-                scope.launch {
-                    try {
-                        val candidates = parseShares(input)
-                        val entropy = withContext(Dispatchers.Default) { combineFirst(candidates) }
-                        val words    = Bip39.entropyToMnemonic(entropy)
-                        val fp       = withContext(Dispatchers.Default) {
-                            Bip39.fingerprint(Bip39.deriveSeed(words, passphrase))
+        Column {
+            ActionButton(
+                label        = stringResource(R.string.restore_wallet),
+                loadingLabel = stringResource(R.string.restoring),
+                busy         = busy,
+                onClick      = {
+                    busy   = true
+                    error  = null
+                    result = null
+                    scope.launch {
+                        try {
+                            val candidates = parseShares(input)
+                            val entropy = withContext(Dispatchers.Default) { combineFirst(candidates) }
+                            val words    = Bip39.entropyToMnemonic(entropy)
+                            val fp       = withContext(Dispatchers.Default) {
+                                Bip39.fingerprint(Bip39.deriveSeed(words, passphrase))
+                            }
+                            result = RestoreResult(words = words, fingerprint = fp, passphraseUsed = passphrase.isNotEmpty())
+                        } catch (e: Slip39Exception) {
+                            error = when (e.code) {
+                                ERROR_NOT_ENOUGH_SHARES -> errNotEnoughShares
+                                ERROR_MISMATCHED_SET -> errMismatchedSet
+                                ERROR_BAD_CHECKSUM -> errBadChecksum
+                                ERROR_NOT_ENOUGH_WORDS -> errTooFewWords
+                                else -> e.message ?: errFallback
+                            }
+                        } catch (e: IllegalArgumentException) {
+                            error = e.message ?: errInvalidInput
+                        } catch (e: Exception) {
+                            error = e.message ?: errFallback
+                        } finally {
+                            busy = false
                         }
-                        result = RestoreResult(words = words, fingerprint = fp, passphraseUsed = passphrase.isNotEmpty())
-                    } catch (e: Slip39Exception) {
-                        error = when (e.code) {
-                            ERROR_NOT_ENOUGH_SHARES -> errNotEnoughShares
-                            ERROR_MISMATCHED_SET -> errMismatchedSet
-                            ERROR_BAD_CHECKSUM -> errBadChecksum
-                            ERROR_NOT_ENOUGH_WORDS -> errTooFewWords
-                            else -> e.message ?: errFallback
-                        }
-                    } catch (e: IllegalArgumentException) {
-                        error = e.message ?: errInvalidInput
-                    } catch (e: Exception) {
-                        error = e.message ?: errFallback
-                    } finally {
-                        busy = false
                     }
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("restoreButton"),
-        )
-
-        TextButton(
-            onClick  = onOpenGuide,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("openGuideRestore"),
-        ) {
-            Text(
-                stringResource(R.string.recovery_guide),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("restoreButton"),
+            )
+            Spacer(Modifier.height(8.dp))
+            TextAction(
+                label    = stringResource(R.string.recovery_guide),
+                onClick  = onOpenGuide,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("openGuideRestore"),
             )
         }
     }
@@ -248,7 +230,7 @@ fun RestoreScreen(
 /** Multi-line share input with SLIP-39 word suggestions for the word being typed. */
 @Composable
 private fun ShareInput(value: String, onValueChange: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         var textFieldValue by remember(value) {
             mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length)))
         }
@@ -264,7 +246,7 @@ private fun ShareInput(value: String, onValueChange: (String) -> Unit) {
             else Slip39Wordlist.words.filter { it.startsWith(currentWord) }.take(4)
         }
 
-        OutlinedTextField(
+        ClearAirField(
             value          = textFieldValue,
             onValueChange  = {
                 textFieldValue = it
@@ -272,15 +254,12 @@ private fun ShareInput(value: String, onValueChange: (String) -> Unit) {
                     onValueChange(it.text)
                 }
             },
-            label          = { Text(sharesLabel) },
-            placeholder    = { Text(stringResource(R.string.shares_placeholder)) },
-            supportingText = {
-                Text(pluralStringResource(R.plurals.shares_typed, typedCount, typedCount))
-            },
+            label          = sharesLabel,
+            placeholder    = stringResource(R.string.shares_placeholder),
+            supportingText = pluralStringResource(R.plurals.shares_typed, typedCount, typedCount),
+            singleLine     = false,
             minLines       = 6,
             keyboardOptions = SecretKeyboardOptions,
-            shape          = MaterialTheme.shapes.small,
-            colors         = s4TextFieldColors(),
             modifier       = Modifier
                 .secretInputSemantics(stringResource(R.string.secret_hidden_format, sharesLabel))
                 .fillMaxWidth()

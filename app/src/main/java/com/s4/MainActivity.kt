@@ -22,9 +22,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -33,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -49,6 +60,7 @@ import com.s4.data.repository.KeyMigration
 import com.s4.data.repository.PinRepository
 import com.s4.data.repository.SessionRepository
 import com.s4.navigation.Routes
+import com.s4.ui.NoPersonalizedLearning
 import com.s4.ui.RecoveryGuideScreen
 import com.s4.ui.RestoreScreen
 import com.s4.ui.SettingsScreen
@@ -58,9 +70,9 @@ import com.s4.ui.SplitViewModel
 import com.s4.ui.components.S4BottomNavigationBar
 import com.s4.ui.pin.AuthPinScreen
 import com.s4.ui.pin.PinManagementScreen
-import com.s4.ui.theme.S4Theme
-import com.s4.ui.NoPersonalizedLearning
 import com.s4.ui.shieldSecretContent
+import com.s4.ui.theme.S4Motion
+import com.s4.ui.theme.S4Theme
 import com.s4.ui.toSplitSession
 
 class MainActivity : ComponentActivity() {
@@ -79,7 +91,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             S4Theme {
                 NoPersonalizedLearning {
-                    S4App()
+                    Box(Modifier.fillMaxSize()) {
+                        S4App()
+                        StatusBarProtection(Modifier.align(Alignment.TopStart))
+                    }
                 }
             }
         }
@@ -166,6 +181,11 @@ fun S4App() {
             navController = navController,
             startDestination = Routes.SPLIT,
             modifier = Modifier.padding(innerPadding),
+            // Clear Air push and pop: a short slide with a fade.
+            enterTransition = { fadeIn(push()) + slideInHorizontally(push()) { it * 8 / 100 } },
+            exitTransition = { fadeOut(push()) },
+            popEnterTransition = { fadeIn(pop()) },
+            popExitTransition = { fadeOut(pop()) + slideOutHorizontally(pop()) { it * 8 / 100 } },
         ) {
             composable(Routes.SPLIT) {
                 SplitScreen(
@@ -232,6 +252,19 @@ fun S4App() {
             }
         }
     }
+}
+
+private fun <T> push() = tween<T>(S4Motion.PUSH_MILLIS, easing = S4Motion.Easing)
+
+private fun <T> pop() = tween<T>(S4Motion.POP_MILLIS, easing = S4Motion.Easing)
+
+/**
+ * Paints the status bar in the page colour over scrolling content, so no line
+ * of a share is half hidden behind the clock. It takes no room and no touches.
+ */
+@Composable
+private fun StatusBarProtection(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(S4Theme.colors.paper))
 }
 
 private fun NavHostController.navigateTo(route: String) {

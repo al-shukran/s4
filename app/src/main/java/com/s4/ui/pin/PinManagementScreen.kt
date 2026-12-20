@@ -16,30 +16,20 @@
 
 package com.s4.ui.pin
 
-import com.s4.ui.secretInputSemantics
-import com.s4.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LockReset
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.outlined.LockReset
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,16 +39,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.s4.R
 import com.s4.data.crypto.PinManager
 import com.s4.data.repository.PinRepository
 import com.s4.ui.ErrorBanner
+import com.s4.ui.NoteBox
+import com.s4.ui.NoteTone
+import com.s4.ui.components.ActionTone
+import com.s4.ui.components.ClearAirField
+import com.s4.ui.components.LockEmblem
 import com.s4.ui.components.S4HeaderBar
+import com.s4.ui.components.TextAction
+import com.s4.ui.secretInputSemantics
+import com.s4.ui.theme.S4Theme
+import com.s4.ui.theme.S4Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,22 +88,11 @@ fun PinManagementScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 24.dp, vertical = 32.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.Top),
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.LockReset,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(20.dp).size(32.dp),
-                )
-            }
+            LockEmblem(Icons.Outlined.LockReset, Modifier.align(Alignment.CenterHorizontally))
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -112,41 +100,38 @@ fun PinManagementScreen(
             ) {
                 Text(
                     text = if (isChange) "Change PIN" else "Set PIN",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = S4Type.display,
+                    color = S4Theme.colors.ink,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
-
                 Text(
                     text = if (isChange) {
                         "Replace the 6-digit PIN used to protect seed material."
                     } else {
                         "Set a 6-digit PIN to protect seed material."
                     },
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = S4Type.body,
+                    color = S4Theme.colors.ink2,
                     textAlign = TextAlign.Center,
-                    lineHeight = 18.sp,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // Masking hides the digits on screen only (#26).
                 val pinHidden = stringResource(R.string.secret_hidden_format, "PIN")
-                OutlinedTextField(
+                ClearAirField(
                     value = newPinText,
                     onValueChange = { input ->
                         newPinText = sanitizePinInput(input)
                         errorMessage = ""
                         successMessage = ""
                     },
-                    label = { Text("New PIN (6 digits)") },
+                    label = "New PIN (6 digits)",
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -154,14 +139,14 @@ fun PinManagementScreen(
                     modifier = Modifier.secretInputSemantics(pinHidden).fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                ClearAirField(
                     value = confirmPinText,
                     onValueChange = { input ->
                         confirmPinText = sanitizePinInput(input)
                         errorMessage = ""
                         successMessage = ""
                     },
-                    label = { Text("Confirm new PIN") },
+                    label = "Confirm new PIN",
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -174,39 +159,17 @@ fun PinManagementScreen(
                 ErrorBanner(
                     if (isChange) "" else PIN_REPLACE_WARNING,
                 )
-            }
 
-            Text(
-                text = "Stored as a PBKDF2-HMAC-SHA256 hash (120,000 rounds). Not recoverable — remember it.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 16.sp,
-            )
 
-            if (successMessage.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = successMessage,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                Text(
+                    text = "Stored as a PBKDF2-HMAC-SHA256 hash (120,000 rounds). Not recoverable — remember it.",
+                    style = S4Type.small,
+                    color = S4Theme.colors.ink2,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+
+                if (successMessage.isNotEmpty()) {
+                    NoteBox(successMessage, NoteTone.Success)
                 }
             }
 
@@ -259,67 +222,69 @@ fun PinManagementScreen(
                 )
             }
 
-            com.s4.ui.ActionButton(
-                label = if (isChange) "Update PIN" else "Set PIN",
-                loadingLabel = "Please wait…",
-                busy = isSubmitting,
-                enabled = !isSubmitting,
-                onClick = {
-                    if (isSubmitting) return@ActionButton
-                    when (val submit = decidePinChangeSubmit(repository, mode, newPinText, confirmPinText)) {
-                        PinChangeSubmit.Incomplete -> {
-                            errorMessage = "PIN must be exactly 6 digits."
-                            successMessage = ""
-                        }
-                        PinChangeSubmit.Mismatch -> {
-                            errorMessage = "PINs do not match."
-                            successMessage = ""
-                        }
-                        is PinChangeSubmit.Refresh -> {
-                            mode = submit.mode
-                            errorMessage = ""
-                            successMessage = ""
-                        }
-                        // Require current PIN verification before change
-                        PinChangeSubmit.VerifyCurrent -> showVerifyDialog = true
-                        is PinChangeSubmit.Locked -> {
-                            val seconds = (submit.remainingMs / 1000L).coerceAtLeast(1L)
-                            errorMessage = "Too many failed attempts. PIN locked for $seconds s."
-                            successMessage = ""
-                        }
-                        PinChangeSubmit.Create -> {
-                            // No PIN can be verified: saved sessions are erased
-                            // before the new PIN is set (createPin).
-                            val newPin = newPinText
-                            val pinManager = PinManager()
-                            isSubmitting = true
-                            scope.launch {
-                                val saved = withContext(Dispatchers.Default) {
-                                    createPin(repository, pinManager, newPin, eraseSessions)
-                                }
-                                isSubmitting = false
-                                if (saved) {
-                                    mode = resolvePinChangeMode(repository)
-                                    newPinText = ""
-                                    confirmPinText = ""
-                                    errorMessage = ""
-                                    successMessage = "PIN set successfully"
-                                } else {
-                                    errorMessage = "Could not save PIN. Please try again."
-                                    successMessage = ""
+            Column {
+                com.s4.ui.ActionButton(
+                    label = if (isChange) "Update PIN" else "Set PIN",
+                    loadingLabel = "Please wait…",
+                    busy = isSubmitting,
+                    enabled = !isSubmitting,
+                    onClick = {
+                        if (isSubmitting) return@ActionButton
+                        when (val submit = decidePinChangeSubmit(repository, mode, newPinText, confirmPinText)) {
+                            PinChangeSubmit.Incomplete -> {
+                                errorMessage = "PIN must be exactly 6 digits."
+                                successMessage = ""
+                            }
+                            PinChangeSubmit.Mismatch -> {
+                                errorMessage = "PINs do not match."
+                                successMessage = ""
+                            }
+                            is PinChangeSubmit.Refresh -> {
+                                mode = submit.mode
+                                errorMessage = ""
+                                successMessage = ""
+                            }
+                            // Require current PIN verification before change
+                            PinChangeSubmit.VerifyCurrent -> showVerifyDialog = true
+                            is PinChangeSubmit.Locked -> {
+                                val seconds = (submit.remainingMs / 1000L).coerceAtLeast(1L)
+                                errorMessage = "Too many failed attempts. PIN locked for $seconds s."
+                                successMessage = ""
+                            }
+                            PinChangeSubmit.Create -> {
+                                // No PIN can be verified: saved sessions are erased
+                                // before the new PIN is set (createPin).
+                                val newPin = newPinText
+                                val pinManager = PinManager()
+                                isSubmitting = true
+                                scope.launch {
+                                    val saved = withContext(Dispatchers.Default) {
+                                        createPin(repository, pinManager, newPin, eraseSessions)
+                                    }
+                                    isSubmitting = false
+                                    if (saved) {
+                                        mode = resolvePinChangeMode(repository)
+                                        newPinText = ""
+                                        confirmPinText = ""
+                                        errorMessage = ""
+                                        successMessage = "PIN set successfully"
+                                    } else {
+                                        errorMessage = "Could not save PIN. Please try again."
+                                        successMessage = ""
+                                    }
                                 }
                             }
                         }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            androidx.compose.material3.TextButton(
-                onClick = onBack,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Back", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                TextAction(
+                    label = "Back",
+                    onClick = onBack,
+                    tone = ActionTone.Quiet,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
