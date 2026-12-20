@@ -15,6 +15,7 @@
  */
 package com.s4.ui
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -253,7 +254,12 @@ class SecretSemanticsTest {
         fun press(info: AccessibilityNodeInfo?, match: String): Int {
             if (info == null) return 0
             val hit = info.text?.toString() == match || info.contentDescription?.toString() == match
-            if (hit) info.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            if (hit) {
+                // The label is a child of the button: click the nearest node that offers a click.
+                var node: AccessibilityNodeInfo? = info
+                while (node != null && AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK !in node.actionList) node = node.parent
+                node?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
             return (if (hit) 1 else 0) + (0 until info.childCount).sumOf { press(info.getChild(it), match) }
         }
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -261,7 +267,11 @@ class SecretSemanticsTest {
         waitUntil { press(automation.rootInActiveWindow, label) > 0 }
         Thread.sleep(500)
         composeRule.waitForIdle()
-        press(automation.rootInActiveWindow, "Copy anyway")
+        // A dialog is its own window.
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        automation.windows.forEach { press(it.root, "Copy anyway") }
         Thread.sleep(500)
         composeRule.waitForIdle()
     }

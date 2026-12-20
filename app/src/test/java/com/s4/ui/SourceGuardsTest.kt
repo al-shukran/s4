@@ -159,7 +159,7 @@ class SourceGuardsTest {
             .toList()
         assertTrue("found ${copiers.size} copy screens", copiers.size >= 2)
         val offenders = copiers.filter { file ->
-            calls(file.readText(), "ActionButton").none { it.contains("touchOnly = true") }
+            calls(file.readText(), "ActionButton").none { Regex("""touchOnly\s*=\s*true""").containsMatchIn(it) }
         }.map { it.name }
         assertTrue("Secret copy buttons must pass touchOnly = true: $offenders", offenders.isEmpty())
     }

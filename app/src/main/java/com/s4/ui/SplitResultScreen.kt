@@ -231,6 +231,7 @@ fun SplitResultScreen(
             enabled      = copyText != null,
             onClick      = { if (copyText != null) showCopyWarning = true },
             modifier     = Modifier.fillMaxWidth(),
+            touchOnly    = true,
         )
 
         if (showCopyWarning && copyText != null) {

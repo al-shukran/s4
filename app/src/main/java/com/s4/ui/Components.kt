@@ -61,11 +61,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.semantics.inputText
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -100,7 +104,14 @@ fun ScreenHeader(title: String, modifier: Modifier = Modifier, subtitle: String?
 // ActionButton
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Primary action button with a busy/loading state. */
+/**
+ * Primary action button with a busy/loading state.
+ *
+ * [touchOnly] is for a button that puts a secret on the clipboard (#26): it
+ * keeps its label and button role in the accessibility tree but offers no
+ * click action there, so a service cannot press it through the tree. A touch
+ * on the screen still presses it.
+ */
 @Composable
 fun ActionButton(
     label: String,
@@ -109,6 +120,7 @@ fun ActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    touchOnly: Boolean = false,
 ) {
     val alpha by animateFloatAsState(
         targetValue = if (enabled && !busy) 1f else 0.5f,
@@ -126,6 +138,16 @@ fun ActionButton(
             disabledContentColor   = MaterialTheme.colorScheme.onPrimary,
         ),
         modifier = modifier
+            .then(
+                // Ahead of the button's own semantics, so it also clears its click action.
+                if (touchOnly) {
+                    Modifier.clearAndSetSemantics {
+                        role = Role.Button
+                        text = AnnotatedString(if (busy) loadingLabel else label)
+                        if (!enabled || busy) disabled()
+                    }
+                } else Modifier,
+            )
             .height(52.dp)
             .alpha(alpha),
     ) {
@@ -446,6 +468,7 @@ fun ClipboardRiskDialog(
  * only [description]. The reveal is a touch handler with no accessibility
  * action, so a service cannot run it through the tree. A service allowed to
  * inject gestures can still tap the screen; Android gives no way to tell.
+ * Copy buttons for secrets follow the same rule (ActionButton touchOnly).
  */
 fun Modifier.secretSemantics(
     revealed: Boolean,

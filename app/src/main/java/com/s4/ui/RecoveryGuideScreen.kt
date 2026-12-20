@@ -114,7 +114,8 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
                 SecretClipboard.copy(context, "S4 recovery guide", text)
                 copied = true
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier  = Modifier.fillMaxWidth(),
+            touchOnly = true,
         )
 
         TextButton(
