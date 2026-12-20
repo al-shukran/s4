@@ -16,6 +16,9 @@
 
 package com.s4.ui.pin
 
+import com.s4.ui.secretInputSemantics
+import com.s4.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -119,6 +122,8 @@ fun PinVerifyDialog(
                             { Text(errorMessage, color = MaterialTheme.colorScheme.error) }
                         } else null,
                         modifier = Modifier
+                            // Masking hides the digits on screen only (#26).
+                            .secretInputSemantics(stringResource(R.string.secret_hidden_format, "PIN"))
                             .fillMaxWidth()
                             .testTag("pinVerifyInput"),
                     )

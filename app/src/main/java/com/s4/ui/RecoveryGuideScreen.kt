@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -86,11 +87,22 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
             )
 
         // ── Guide text card ────────────────────────────────────────────────
-        SectionCard(eyebrow = stringResource(R.string.guide_eyebrow)) {
+        // A session-backed guide holds the wallet's entropy (#26).
+        var guideRevealed by remember(text) { mutableStateOf(false) }
+        val guideLabel = stringResource(R.string.guide_eyebrow)
+        SectionCard(eyebrow = guideLabel) {
             Text(
                 text     = text,
                 style    = MonoMeta.data,
                 color    = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .testTag("guideText")
+                    .secretSemantics(
+                        // The generic guide is a blank template.
+                        revealed    = session == null || guideRevealed,
+                        description = stringResource(R.string.secret_hidden_format, guideLabel),
+                        onReveal    = { guideRevealed = true },
+                    ),
             )
         }
 

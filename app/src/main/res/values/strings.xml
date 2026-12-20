@@ -17,6 +17,8 @@
     <string name="fingerprint_with_passphrase_prefix">"Fingerprint (with passphrase): "</string>
     <string name="hide">Hide</string>
     <string name="show">Show</string>
+    <!-- Read by accessibility services in place of a secret until it is revealed (#26). -->
+    <string name="secret_hidden_format">%1$s, hidden</string>
     <string name="copy_anyway">Copy anyway</string>
     <string name="cancel">Cancel</string>
 

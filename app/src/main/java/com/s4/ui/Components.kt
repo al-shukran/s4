@@ -23,6 +23,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,9 +37,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,12 +53,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.inputText
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -241,7 +250,14 @@ fun PassphraseField(
         },
         shape   = MaterialTheme.shapes.small,
         colors  = s4TextFieldColors(),
-        modifier = modifier.testTag("passphraseField"),
+        // Shown or masked, it stays out of the accessibility tree (#26): a
+        // service can press Show itself.
+        modifier = Modifier
+            .secretInputSemantics(
+                stringResource(R.string.secret_hidden_format, stringResource(R.string.passphrase_label)),
+            )
+            .then(modifier)
+            .testTag("passphraseField"),
     )
 }
 
@@ -257,11 +273,12 @@ fun SuggestionChip(word: String, onClick: () -> Unit, modifier: Modifier = Modif
         shape    = MaterialTheme.shapes.extraSmall,
         color    = MaterialTheme.colorScheme.surfaceContainerHigh,
         border   = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier,
+        // A suggestion repeats the secret being typed (#26).
+        modifier = Modifier.clearAndSetSemantics {}.then(modifier),
     ) {
         Text(
             text     = word,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.clearAndSetSemantics {}.padding(horizontal = 12.dp, vertical = 7.dp),
             style    = MonoMeta.value,
             color    = MaterialTheme.colorScheme.primary,
         )
@@ -416,4 +433,37 @@ fun ClipboardRiskDialog(
             }
         },
     )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Secrets and the accessibility tree
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Keeps a secret shown on screen out of the accessibility tree until it is
+ * tapped (#26). Accessibility services read that tree, and FLAG_SECURE does
+ * not cover it. Until [revealed], this node and everything under it expose
+ * only [description]. The reveal is a touch handler with no accessibility
+ * action, so a service cannot run it through the tree. A service allowed to
+ * inject gestures can still tap the screen; Android gives no way to tell.
+ */
+fun Modifier.secretSemantics(
+    revealed: Boolean,
+    description: String,
+    onReveal: () -> Unit,
+): Modifier = if (revealed) this else {
+    pointerInput(onReveal) { detectTapGestures { onReveal() } }
+        .clearAndSetSemantics { contentDescription = description }
+}
+
+/**
+ * For a secret text field: it stays editable, but its text is always replaced
+ * by [description] in the accessibility tree. Typing needs a tap on the field,
+ * so a tap cannot also mean "reveal". Must come before the field's own
+ * modifiers so it overrides them.
+ */
+fun Modifier.secretInputSemantics(description: String): Modifier = semantics {
+    editableText = AnnotatedString("")
+    inputText = AnnotatedString("")
+    contentDescription = description
 }

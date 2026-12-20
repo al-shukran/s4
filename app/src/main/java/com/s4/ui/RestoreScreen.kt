@@ -141,11 +141,20 @@ fun RestoreScreen(
 
         // ── Result card ────────────────────────────────────────────────────
         result?.let { res ->
-            SectionCard(eyebrow = stringResource(R.string.recovered_eyebrow)) {
+            var wordsRevealed by remember(res) { mutableStateOf(false) }
+            val recoveredLabel = stringResource(R.string.recovered_eyebrow)
+            SectionCard(eyebrow = recoveredLabel) {
                 Text(
                     text  = res.words.joinToString(" "),
                     style = MonoMeta.data,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .testTag("recoveredWords")
+                        .secretSemantics(
+                            revealed    = wordsRevealed,
+                            description = stringResource(R.string.secret_hidden_format, recoveredLabel),
+                            onReveal    = { wordsRevealed = true },
+                        ),
                 )
 
                 Text(
@@ -247,6 +256,7 @@ private fun ShareInput(value: String, onValueChange: (String) -> Unit) {
         val typedCount = remember(value) {
             value.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
         }
+        val sharesLabel = stringResource(R.string.shares_label)
         val cursor = textFieldValue.selection.end
         val currentWord = remember(value, cursor) { currentTypedWord(value, cursor) }
         val suggestions = remember(currentWord) {
@@ -262,7 +272,7 @@ private fun ShareInput(value: String, onValueChange: (String) -> Unit) {
                     onValueChange(it.text)
                 }
             },
-            label          = { Text(stringResource(R.string.shares_label)) },
+            label          = { Text(sharesLabel) },
             placeholder    = { Text(stringResource(R.string.shares_placeholder)) },
             supportingText = {
                 Text(pluralStringResource(R.plurals.shares_typed, typedCount, typedCount))
@@ -272,6 +282,7 @@ private fun ShareInput(value: String, onValueChange: (String) -> Unit) {
             shape          = MaterialTheme.shapes.small,
             colors         = s4TextFieldColors(),
             modifier       = Modifier
+                .secretInputSemantics(stringResource(R.string.secret_hidden_format, sharesLabel))
                 .fillMaxWidth()
                 .testTag("sharesInput"),
         )

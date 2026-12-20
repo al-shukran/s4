@@ -38,14 +38,14 @@ object ShareCodec {
     fun decode(line: String): Pair<Int, ByteArray> {
         val colon = line.indexOf(':')
         if (colon <= 0) {
-            throw IllegalArgumentException("expected 'index:hex' but got '${line.trim()}'")
+            throw IllegalArgumentException("expected 'index:hex'")
         }
         val index = line.substring(0, colon).trim().toIntOrNull()
-            ?: throw IllegalArgumentException("invalid share index in '${line.trim()}'")
+            ?: throw IllegalArgumentException("invalid share index")
         require(index >= 1) { "share index must be >= 1 but got $index" }
         val hex = line.substring(colon + 1)
         if (hex.isBlank()) {
-            throw IllegalArgumentException("missing share data in '${line.trim()}'")
+            throw IllegalArgumentException("missing share data")
         }
         return index to fromHex(hex)
     }
@@ -73,7 +73,7 @@ object ShareCodec {
         val digits = hex.filterNot { it.isWhitespace() }
         require(digits.length % 2 == 0) { "hex must have an even number of digits" }
         require(digits.all { it.isHexDigit() }) {
-            "invalid hex character in '${hex.trim()}'"
+            "invalid hex character"
         }
         return ByteArray(digits.length / 2) { i ->
             ((digits[i * 2].hexValue() shl 4) or digits[i * 2 + 1].hexValue()).toByte()
