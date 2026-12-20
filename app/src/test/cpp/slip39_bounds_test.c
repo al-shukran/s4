@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "bc-slip39.h"
+#include "encrypt.h"
 #include "rs1024.h"
 #include "slip39-errors.h"
 #include <bc-crypto-base/bc-crypto-base.h>
@@ -365,6 +366,40 @@ static __attribute__((noinline)) void run_split(void) {
     split_secret(2, 3, wipe_secret, 32, shares_out, NULL, fixed_rng);
 }
 
+/* slip39_encrypt must not leave the passphrase-derived round input or the last
+ * Feistel round output on the stack (issue #19). Extendable shares use no salt,
+ * so the rounds can be recomputed here with round_function. */
+static const char enc_passphrase[] = "wipe probe 7";
+static const uint8_t enc_input[32] = {
+    9, 3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9,
+    3, 2, 3, 8, 4, 6, 2, 6, 4, 3, 3, 8, 3, 2, 7, 9,
+};
+static const uint8_t no_salt[1] = { 0 };
+static uint8_t enc_output[32], enc_expected[32], enc_last_f[16];
+/* The last round's pass buffer: its round index, then the passphrase and NUL.
+ * sprintf can leave a copy of the bare passphrase on the stack, so the index
+ * byte is part of the needle. */
+static uint8_t enc_round_input[sizeof(enc_passphrase) + 1];
+
+static __attribute__((noinline)) void run_encrypt(void) {
+    slip39_encrypt(enc_input, 32, enc_passphrase, 0, 0, 1, enc_output);
+}
+
+static void recompute_encrypt(void) {
+    uint8_t *l, *r, *t;
+    memcpy(enc_expected, enc_input + 16, 16);
+    memcpy(enc_expected + 16, enc_input, 16);
+    r = enc_expected;
+    l = enc_expected + 16;
+    for(uint8_t i = 0; i < ROUND_COUNT; ++i) {
+        round_function(i, enc_passphrase, 0, no_salt, 0, r, 16, enc_last_f, 16);
+        t = l;
+        l = r;
+        r = t;
+        for(uint32_t j = 0; j < 16; ++j) r[j] ^= enc_last_f[j];
+    }
+}
+
 static void kdf_leaves_no_stack_copy(void) {
     clear_stack();
     run_pbkdf2_sha256();
@@ -382,6 +417,17 @@ static void kdf_leaves_no_stack_copy(void) {
     clear_stack();
     run_split();
     CHECK(!stack_holds(digest + 4, 28), "split digest left on the stack");
+
+    recompute_encrypt();
+    clear_stack();
+    run_encrypt();
+    CHECK(memcmp(enc_output, enc_expected, sizeof(enc_output)) == 0,
+          "slip39_encrypt disagrees with the round-by-round recomputation");
+    enc_round_input[0] = ROUND_COUNT - 1;
+    memcpy(enc_round_input + 1, enc_passphrase, sizeof(enc_passphrase));
+    CHECK(!stack_holds(enc_round_input, sizeof(enc_round_input)),
+          "passphrase round input left on the stack");
+    CHECK(!stack_holds(enc_last_f, sizeof(enc_last_f)), "last Feistel round output left on the stack");
 }
 
 typedef struct { const char *name; void (*run)(void); } named_test;

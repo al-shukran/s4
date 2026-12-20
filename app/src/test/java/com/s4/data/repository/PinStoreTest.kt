@@ -574,6 +574,20 @@ class PinStoreTest {
     }
 
     @Test
+    fun `an edited clock anchor locks even when the stored throttle reads unlocked`() {
+        pinStore.incrementPinFailedAttempts()
+        // The stored throttle is valid and unlocked (one attempt). An edited
+        // anchor cannot carry a valid MAC, so the throttle must fail closed
+        // instead of being read as it is stored.
+        prefs.edit().putString("monotonic_clock", "enc:AAAA:BBBB:CCCC").commit()
+
+        val reloaded = PinStore(prefs, store, MonotonicClock(store) { 0L })
+        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, reloaded.getPinFailedAttempts())
+        assertTrue("an edited anchor must lock", reloaded.getPinLockoutRemainingMs() > 0L)
+        assertTrue(store.consumeTamperFlag())
+    }
+
+    @Test
     fun `plain legacy counter values are not trusted and are removed on the next write`() {
         prefs.edit().putInt("pin_failed_attempts", 0).putLong("pin_lockout_until", 0L).commit()
 
