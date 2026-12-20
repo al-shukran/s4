@@ -65,6 +65,21 @@ class SourceGuardsTest {
     }
 
     /**
+     * #45: Settings decides through decidePinChangeSubmit (never isPinSet(),
+     * which is true for an unreadable PIN), and shows the erase warning
+     * whenever it sets a PIN without the old one, worded as on the unlock screen.
+     */
+    @Test
+    fun settingsPinScreenUsesThePinChangeDecision() {
+        val pin = File(mainSources, "com/s4/ui/pin")
+        val screen = File(pin, "PinManagementScreen.kt").readText()
+        assertTrue(screen.contains("decidePinChangeSubmit(repository, mode,"))
+        assertTrue(!screen.contains("isPinSet()"))
+        assertTrue(screen.contains("if (isChange) \"\" else PIN_REPLACE_WARNING"))
+        assertTrue(File(pin, "AuthPinScreen.kt").readText().contains("reProvisionMode -> PIN_REPLACE_WARNING"))
+    }
+
+    /**
      * #11: the nav controller must be created above the PIN gate, so a re-lock
      * keeps the back stack and unlocking returns to the split results.
      */
