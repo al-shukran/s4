@@ -58,6 +58,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.s4.ui.ActionButton
 import com.s4.ui.theme.S4Theme
@@ -178,6 +179,9 @@ fun StopSlider(
     )
 }
 
+/** Test tag of the dialog surface; its left edge sits 24 dp from the screen edge. */
+const val CLEAR_AIR_DIALOG_SURFACE = "clearAirDialogSurface"
+
 /**
  * The Clear Air dialog: title, text, an optional field, then the confirm
  * capsule above a text action. A dialog with a text field must call
@@ -199,10 +203,14 @@ fun ClearAirDialog(
     content: (@Composable () -> Unit)? = null,
 ) {
     val colors = S4Theme.colors
-    BasicAlertDialog(onDismissRequest = onDismissRequest) {
+    BasicAlertDialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(colors.scrimAlpha) }
         Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(CLEAR_AIR_DIALOG_SURFACE),
             shape = MaterialTheme.shapes.extraLarge,
             color = colors.island,
             border = BorderStroke(1.dp, colors.hairline),

@@ -136,7 +136,7 @@ fun AuthPinScreen(
                         pinText = sanitizePinInput(input)
                         errorMessage = ""
                     },
-                    label = if (inSetupMode) "New PIN (6 digits)" else "Enter PIN",
+                    label = if (inSetupMode) "New PIN (6 Digits)" else "Enter PIN",
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,

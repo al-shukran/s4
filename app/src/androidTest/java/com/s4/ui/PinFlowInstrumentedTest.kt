@@ -38,7 +38,7 @@ class PinFlowInstrumentedTest {
         val skipNodes = try { rule.onAllNodesWithText("Skip for now").fetchSemanticsNodes() } catch (_: Throwable) { null }
         assertTrue(skipNodes == null || skipNodes.isEmpty())
         // Complete setup via UI: fill both fields and confirm
-        rule.onNodeWithText("New PIN (6 digits)").performTextInput(pin)
+        rule.onNodeWithText("New PIN (6 Digits)").performTextInput(pin)
         rule.onNodeWithText("Confirm PIN").performTextInput(pin)
         rule.onNodeWithText("Set PIN & Continue").performClick()
         rule.waitUntil(8000) {
