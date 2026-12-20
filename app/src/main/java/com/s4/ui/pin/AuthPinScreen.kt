@@ -192,7 +192,7 @@ fun AuthPinScreen(
                 ErrorBanner(
                     when {
                         pinUnreadable -> "PIN data is unreadable. App entry is blocked — this can happen if the protected storage was corrupted. Re-provision the PIN to continue."
-                        reProvisionMode -> "Your previous PIN could not be read, so a new one is being set. Saved stamping sessions are erased when it is saved."
+                        reProvisionMode -> PIN_REPLACE_WARNING
                         else -> ""
                     },
                 )

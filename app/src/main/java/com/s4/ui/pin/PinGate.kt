@@ -165,6 +165,54 @@ internal fun resolvePinChangeMode(repository: PinRepository): PinChangeMode = wh
 }
 
 /**
+ * Shown wherever a PIN is set without verifying the old one ([createPin]).
+ * [createPin] erases sessions before it saves, so they are gone even if the
+ * save then fails.
+ */
+internal const val PIN_REPLACE_WARNING =
+    "Your previous PIN could not be read, so a new one is being set. " +
+        "Saved stamping sessions are erased first, even if the new PIN cannot be saved."
+
+/** What the Settings PIN screen does when the new PIN is submitted. */
+internal sealed class PinChangeSubmit {
+    data object Incomplete : PinChangeSubmit()
+    data object Mismatch : PinChangeSubmit()
+
+    /** The PIN state differs from the [mode] the screen showed: show it again, act on nothing. */
+    data class Refresh(val mode: PinChangeMode) : PinChangeSubmit()
+
+    /** A readable PIN: verify the current PIN first. */
+    data object VerifyCurrent : PinChangeSubmit()
+
+    /** A lockout is in force: nothing is erased or set. */
+    data class Locked(val remainingMs: Long) : PinChangeSubmit()
+
+    /** No PIN can be verified: set it with [createPin], which erases sessions first. */
+    data object Create : PinChangeSubmit()
+}
+
+/**
+ * Decides a Settings PIN submission. The mode is resolved again here, so a
+ * PIN that became readable is never replaced unverified, and one that became
+ * unreadable never erases sessions before the warning was shown.
+ */
+internal fun decidePinChangeSubmit(
+    repository: PinRepository,
+    shownMode: PinChangeMode,
+    newPin: String,
+    confirmPin: String,
+): PinChangeSubmit {
+    if (!isCompletePin(newPin)) return PinChangeSubmit.Incomplete
+    if (newPin != confirmPin) return PinChangeSubmit.Mismatch
+    val mode = resolvePinChangeMode(repository)
+    if (mode != shownMode) return PinChangeSubmit.Refresh(mode)
+    if (mode == PinChangeMode.Change) return PinChangeSubmit.VerifyCurrent
+    val remainingMs = repository.getPinLockoutRemainingMs()
+    if (!canSubmitAuthPin(AuthPinMode.Setup, remainingMs, newPin)) return PinChangeSubmit.Locked(remainingMs)
+    return PinChangeSubmit.Create
+}
+
+/**
  * Hashes and saves [newPin] as the PIN when no old PIN can be verified (first
  * setup, or replacing a missing or unreadable PIN).
  *

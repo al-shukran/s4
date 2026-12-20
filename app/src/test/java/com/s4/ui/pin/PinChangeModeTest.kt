@@ -71,10 +71,10 @@ class PinChangeModeTest {
         prefs.edit().putString("pin_record", "enc:broken").apply()
         assertEquals(PinChangeMode.Replace, resolvePinChangeMode(repository))
 
-        var erased = false
-        assertTrue(createPin(repository, pinManager, "654321") { erased = true; true })
+        var erasedBeforeSave = false
+        assertTrue(createPin(repository, pinManager, "654321") { erasedBeforeSave = !repository.isPinUsable(); true })
 
-        assertTrue("saved sessions are erased before the PIN is replaced", erased)
+        assertTrue("saved sessions are erased before the PIN is replaced", erasedBeforeSave)
         assertEquals(PinChangeMode.Change, resolvePinChangeMode(repository))
         assertEquals(attempts, repository.getPinFailedAttempts())
         assertEquals(lockoutUntil, repository.getPinLockoutUntil())
@@ -87,5 +87,56 @@ class PinChangeModeTest {
 
         assertFalse(createPin(repository, pinManager, "654321") { false })
         assertEquals(PinChangeMode.Replace, resolvePinChangeMode(repository))
+    }
+
+    // --- decidePinChangeSubmit ---
+
+    @Test
+    fun `an unreadable PIN is set without verifying the old one`() {
+        prefs.edit().putString("pin_record", "enc:broken").apply()
+        assertEquals(PinChangeSubmit.Create, decidePinChangeSubmit(repository, PinChangeMode.Replace, "654321", "654321"))
+    }
+
+    @Test
+    fun `a readable PIN is verified before it is changed`() {
+        setReadablePin("123456")
+        assertEquals(PinChangeSubmit.VerifyCurrent, decidePinChangeSubmit(repository, PinChangeMode.Change, "654321", "654321"))
+    }
+
+    @Test
+    fun `a lockout blocks replacing an unreadable PIN`() {
+        setReadablePin("123456")
+        repeat(5) { repository.recordFailedPinAttempt() }
+        assertTrue(repository.getPinLockoutRemainingMs() > 0L)
+        prefs.edit().putString("pin_record", "enc:broken").apply()
+
+        val submit = decidePinChangeSubmit(repository, PinChangeMode.Replace, "654321", "654321")
+
+        assertTrue(submit is PinChangeSubmit.Locked)
+    }
+
+    @Test
+    fun `a PIN that became readable is not replaced unverified`() {
+        setReadablePin("123456")
+        assertEquals(
+            PinChangeSubmit.Refresh(PinChangeMode.Change),
+            decidePinChangeSubmit(repository, PinChangeMode.Replace, "654321", "654321"),
+        )
+    }
+
+    @Test
+    fun `a PIN that became unreadable is shown with the warning before anything is erased`() {
+        setReadablePin("123456")
+        prefs.edit().putString("pin_record", "enc:broken").apply()
+        assertEquals(
+            PinChangeSubmit.Refresh(PinChangeMode.Replace),
+            decidePinChangeSubmit(repository, PinChangeMode.Change, "654321", "654321"),
+        )
+    }
+
+    @Test
+    fun `incomplete or mismatched PINs are refused first`() {
+        assertEquals(PinChangeSubmit.Incomplete, decidePinChangeSubmit(repository, PinChangeMode.Set, "12345", "12345"))
+        assertEquals(PinChangeSubmit.Mismatch, decidePinChangeSubmit(repository, PinChangeMode.Set, "123456", "654321"))
     }
 }

@@ -172,11 +172,7 @@ fun PinManagementScreen(
                 ErrorBanner(errorMessage)
 
                 ErrorBanner(
-                    if (mode == PinChangeMode.Replace) {
-                        "Your previous PIN could not be read, so a new one is being set. Saved stamping sessions are erased when it is saved."
-                    } else {
-                        ""
-                    },
+                    if (isChange) "" else PIN_REPLACE_WARNING,
                 )
             }
 
@@ -270,21 +266,28 @@ fun PinManagementScreen(
                 enabled = !isSubmitting,
                 onClick = {
                     if (isSubmitting) return@ActionButton
-                    if (!isCompletePin(newPinText)) {
-                        errorMessage = "PIN must be exactly 6 digits."
-                        successMessage = ""
-                    } else if (newPinText != confirmPinText) {
-                        errorMessage = "PINs do not match."
-                        successMessage = ""
-                    } else {
-                        if (isChange) {
-                            // Require current PIN verification before change
-                            showVerifyDialog = true
-                        } else if (!canSubmitAuthPin(AuthPinMode.Setup, repository.getPinLockoutRemainingMs(), newPinText)) {
-                            val seconds = (repository.getPinLockoutRemainingMs() / 1000L).coerceAtLeast(1L)
+                    when (val submit = decidePinChangeSubmit(repository, mode, newPinText, confirmPinText)) {
+                        PinChangeSubmit.Incomplete -> {
+                            errorMessage = "PIN must be exactly 6 digits."
+                            successMessage = ""
+                        }
+                        PinChangeSubmit.Mismatch -> {
+                            errorMessage = "PINs do not match."
+                            successMessage = ""
+                        }
+                        is PinChangeSubmit.Refresh -> {
+                            mode = submit.mode
+                            errorMessage = ""
+                            successMessage = ""
+                        }
+                        // Require current PIN verification before change
+                        PinChangeSubmit.VerifyCurrent -> showVerifyDialog = true
+                        is PinChangeSubmit.Locked -> {
+                            val seconds = (submit.remainingMs / 1000L).coerceAtLeast(1L)
                             errorMessage = "Too many failed attempts. PIN locked for $seconds s."
                             successMessage = ""
-                        } else {
+                        }
+                        PinChangeSubmit.Create -> {
                             // No PIN can be verified: saved sessions are erased
                             // before the new PIN is set (createPin).
                             val newPin = newPinText
