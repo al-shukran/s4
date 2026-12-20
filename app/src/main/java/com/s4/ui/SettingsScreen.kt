@@ -67,8 +67,8 @@ fun SettingsScreen(
     onManagePin: () -> Unit,
     onBack: () -> Unit,
 ) {
-    // The list keeps only what it shows (#27): the shares and entropy of every
-    // session are decrypted to read these fields, then dropped.
+    // The list keeps only what it shows (#27): the shares of every session are
+    // decrypted to read these fields, then dropped.
     val loadSessions = {
         sessionRepository.codes().mapNotNull { code ->
             sessionRepository.load(code)?.summary(code)
