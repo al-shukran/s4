@@ -119,24 +119,32 @@ fun S4App() {
     // unlocking, the user returns to the screen they were on (for example the
     // split results, which must never be regenerated mid-copy).
     val navController = rememberNavController()
+    val splitViewModel: SplitViewModel = viewModel()
+    // A PIN set without the old one erases saved sessions; one already open in
+    // memory is dropped with them.
+    val eraseSessions = {
+        splitViewModel.dismissResult()
+        sessionRepository.resetForNewPin()
+    }
 
     if (!isUnlocked) {
         AuthPinScreen(
             repository = pinRepository,
             onAuthenticated = {
-                isUnlocked = true
+                // A PIN check can finish after the app was stopped; it must
+                // not undo the re-lock.
+                isUnlocked = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                 // The session keys work only while the phone is unlocked (#28),
                 // so an expiry alarm that fired while it was locked did nothing:
                 // erase what expired since, and re-arm the alarms.
                 sessionRepository.sweepExpired()
                 sessionRepository.rescheduleAll()
             },
-            eraseSessions = sessionRepository::resetForNewPin,
+            eraseSessions = eraseSessions,
         )
         return
     }
 
-    val splitViewModel: SplitViewModel = viewModel()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
@@ -218,7 +226,7 @@ fun S4App() {
             composable(Routes.PIN_MANAGE) {
                 PinManagementScreen(
                     repository = pinRepository,
-                    eraseSessions = sessionRepository::resetForNewPin,
+                    eraseSessions = eraseSessions,
                     onBack = { navController.popBackStack() },
                 )
             }

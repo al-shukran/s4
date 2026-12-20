@@ -264,6 +264,10 @@ fun PinManagementScreen(
                         if (isPinSet) {
                             // Require current PIN verification before change
                             showVerifyDialog = true
+                        } else if (!canSubmitAuthPin(AuthPinMode.Setup, repository.getPinLockoutRemainingMs(), newPinText)) {
+                            val seconds = (repository.getPinLockoutRemainingMs() / 1000L).coerceAtLeast(1L)
+                            errorMessage = "Too many failed attempts. PIN locked for $seconds s."
+                            successMessage = ""
                         } else {
                             // No PIN can be verified: saved sessions are erased
                             // before the new PIN is set (createPin).

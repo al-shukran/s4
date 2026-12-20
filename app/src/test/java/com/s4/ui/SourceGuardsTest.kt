@@ -16,6 +16,7 @@
 
 package com.s4.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -145,7 +146,8 @@ class SourceGuardsTest {
     @Test
     fun appWiringResetsSessionKeysAndSweepsAtUnlock() {
         val main = File(mainSources, "com/s4/MainActivity.kt").readText()
-        assertTrue("a PIN reset deletes the session keys", main.contains("eraseSessions = sessionRepository::resetForNewPin"))
+        assertTrue("a PIN reset deletes the session keys", main.contains("sessionRepository.resetForNewPin()"))
+        assertEquals("both PIN screens get that reset", 2, main.split("eraseSessions = eraseSessions,").size - 1)
         assertTrue("old keys are migrated at start", main.contains("KeyMigration.migrateLegacyKeys("))
         assertTrue("expired sessions are erased at unlock", main.contains("sessionRepository.sweepExpired()"))
         for (receiver in listOf("SessionExpiryReceiver.kt", "SessionBootReceiver.kt")) {
