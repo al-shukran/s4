@@ -15,6 +15,7 @@
  */
 package com.s4.ui
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
@@ -172,6 +173,30 @@ class SecretSemanticsTest {
         )
     }
 
+    /**
+     * A service that presses buttons through the tree must not get the shares
+     * or the guide onto the clipboard: Copy buttons act on a touch only (#26).
+     */
+    @Test
+    fun noAccessibilityClickCopiesASecret() {
+        val marker = "nothing copied"
+        val cm = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(ClipboardManager::class.java)
+        composeRule.runOnUiThread { cm.setPrimaryClip(ClipData.newPlainText("", marker)) }
+        composeRule.onNodeWithTag("seedInput").performTextReplacement(mnemonic)
+        composeRule.onNodeWithTag("confirmButton").performScrollTo().performClick()
+        waitUntil { composeRule.onAllNodesWithText("Seed shares", substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+        composeRule.onNodeWithText("Copy all").performScrollTo()
+        pressThroughTheTree("Copy all")
+        assertEquals("Copy all pressed through the tree", marker, cm.primaryClip?.getItemAt(0)?.text?.toString())
+
+        composeRule.onNodeWithText("Recovery Guide").performScrollTo().performClick()
+        waitUntil { composeRule.onAllNodes(hasTestTag("guideText")).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("Copy guide").performScrollTo()
+        pressThroughTheTree("Copy guide")
+        assertEquals("Copy guide pressed through the tree", marker, cm.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
     @Test
     fun typedWordsAndErrorsDoNotRepeatTheSecret() {
         composeRule.onNodeWithTag("seedInput").performTextReplacement("abandon amount liar")
@@ -217,6 +242,27 @@ class SecretSemanticsTest {
                 composeRule.activity.window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_NO)
             }
         }
+        composeRule.waitForIdle()
+    }
+
+    /**
+     * What a service that drives the screen does: clicks every node labelled
+     * [label] through the tree, then confirms any "Copy anyway" dialog the same way.
+     */
+    private fun pressThroughTheTree(label: String) {
+        fun press(info: AccessibilityNodeInfo?, match: String): Int {
+            if (info == null) return 0
+            val hit = info.text?.toString() == match || info.contentDescription?.toString() == match
+            if (hit) info.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            return (if (hit) 1 else 0) + (0 until info.childCount).sumOf { press(info.getChild(it), match) }
+        }
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        // The platform tree is published a moment after the screen is drawn.
+        waitUntil { press(automation.rootInActiveWindow, label) > 0 }
+        Thread.sleep(500)
+        composeRule.waitForIdle()
+        press(automation.rootInActiveWindow, "Copy anyway")
+        Thread.sleep(500)
         composeRule.waitForIdle()
     }
 
