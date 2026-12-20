@@ -147,6 +147,23 @@ class SourceGuardsTest {
         assertTrue("Copy through SecretClipboard.copy:\n" + offenders.joinToString("\n"), offenders.isEmpty())
     }
 
+    /**
+     * #26: a button that puts a secret on the clipboard acts on a touch only, so
+     * an accessibility service cannot press it through the tree. A file that
+     * copies through SecretClipboard needs a touch-only ActionButton.
+     */
+    @Test
+    fun secretCopyButtonsAreTouchOnly() {
+        val copiers = mainSources.walkTopDown()
+            .filter { it.extension == "kt" && it.name != "SecretClipboard.kt" && it.readText().contains("SecretClipboard.copy(") }
+            .toList()
+        assertTrue("found ${copiers.size} copy screens", copiers.size >= 2)
+        val offenders = copiers.filter { file ->
+            calls(file.readText(), "ActionButton").none { Regex("""touchOnly\s*=\s*true""").containsMatchIn(it) }
+        }.map { it.name }
+        assertTrue("Secret copy buttons must pass touchOnly = true: $offenders", offenders.isEmpty())
+    }
+
     /** #28: every Keystore key S4 generates needs an unlocked phone. */
     @Test
     fun everyGeneratedKeyIsBoundToAnUnlockedPhone() {
