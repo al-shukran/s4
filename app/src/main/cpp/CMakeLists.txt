@@ -1,6 +1,17 @@
 cmake_minimum_required(VERSION 3.22.1)
 project("s4crypto" C CXX)
 
+# Compiled-in paths (debug info, __FILE__) would tie the library to where the
+# checkout, its build directory and the SDK are installed, so the same commit
+# would give different bytes on another machine. Map each to a fixed name.
+add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.)
+# The compilation directory is the build directory as the compiler sees it, which
+# may differ from CMAKE_BINARY_DIR by a symlink, so record it as "." instead.
+add_compile_options(-fdebug-compilation-dir=.)
+if(CMAKE_ANDROID_NDK)
+    add_compile_options(-ffile-prefix-map=${CMAKE_ANDROID_NDK}=/ndk)
+endif()
+
 # Vendored bc-shamir + the bc-crypto-base subset it needs (SHA-256/512,
 # HMAC-SHA256, PBKDF2-HMAC-SHA256/SHA512, memzero). No external linkage; this is
 # a self-contained static library used by the SLIP-39 JNI facade.
