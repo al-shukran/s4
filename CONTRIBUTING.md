@@ -36,7 +36,7 @@ Thanks for your interest. S4 is a personal, security-critical tool: it handles c
 `make verify` runs all four in sequence. CI mirrors them: the `checks` job (unit + lint + build) and the `instrumented` job (emulator) must both pass.
 ## Release build
 
-The release APK is signed with a keystore whose credentials live in `~/.gradle/gradle.properties` (`S4_RELEASE_STORE_FILE`, `S4_RELEASE_STORE_PASSWORD`, `S4_RELEASE_KEY_ALIAS`, `S4_RELEASE_KEY_PASSWORD`) — never in the repo. Build it with `make release` (or `./gradlew :app:assembleRelease`), which produces a signed, unminified APK at `app/build/outputs/apk/release/app-release.apk` and prints its SHA-256 for the `airgap/apps.json` entry. Back the keystore up offline: Android apps are permanently bound to their signing key, so losing it makes future updates impossible.
+The release APK is signed with a keystore whose credentials live in `~/.gradle/gradle.properties` (`S4_RELEASE_STORE_FILE`, `S4_RELEASE_STORE_PASSWORD`, `S4_RELEASE_KEY_ALIAS`, `S4_RELEASE_KEY_PASSWORD`) — never in the repo. CI signs published releases from the protected `release` environment (see Versioning). A local signed build uses `make release` (or `./gradlew :app:assembleRelease`), which produces a signed, unminified APK at `app/build/outputs/apk/release/app-release.apk` and prints its SHA-256 for the `airgap/apps.json` entry. Back the keystore up offline: Android apps are permanently bound to their signing key, so losing it makes future updates impossible.
 
 ## Versioning
 
@@ -47,11 +47,10 @@ S4 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Both valu
 
 Every release:
 
-1. Bump `S4_VERSION_CODE` (always) and `S4_VERSION_NAME` (when something user-visible changed) in `gradle.properties`.
-2. Commit the bump, then build with `make verify-release` (it refuses uncommitted changes and checks permissions, the signing key and the embedded commit). Record the provenance record it prints (APK SHA-256, signer, commit) and smoke-test the signed APK on the target phone.
-3. Update the S4 entry in `airgap/apps.json` — the version name, the release-asset URL, and the SHA-256 checksum — so provisioning installs the exact artifact.
-4. Tag the release commit `v<versionName>` and push the tag.
-5. Write the `CHANGELOG.md` entry for the version (Keep a Changelog format, `Unreleased` section at the top) just before the release, and create a GitHub Release for the tag with the APK, its provenance record, and that entry.
+1. Bump `S4_VERSION_CODE` (always) and `S4_VERSION_NAME` (when something user-visible changed) in `gradle.properties`, and write the `CHANGELOG.md` entry for the version (Keep a Changelog format, `Unreleased` section at the top). Merge both to `master`.
+2. Tag the merged commit `v<versionName>` and push the tag. The `Release` workflow (`.github/workflows/release.yml`) waits for a reviewer to approve the `release` environment, then builds the APK, signs it with the environment secrets (`S4_KEYSTORE_BASE64`, `S4_STORE_PASSWORD`, `S4_KEY_ALIAS`, `S4_KEY_PASSWORD`), runs `tools/release/verify-release.sh`, checks that the signer matches the previous release, and publishes the GitHub Release with the APK, its provenance record, `SHA256SUMS` and the changelog entry. It refuses a tag that does not match `S4_VERSION_NAME`, lacks a changelog entry, or is not on `master`.
+3. Smoke-test the published APK on the target phone.
+4. Update the S4 entry in `airgap/apps.json` — the version name, the release-asset URL, and the SHA-256 checksum from `SHA256SUMS` — so provisioning installs the exact artifact.
 
 ## Build inputs
 
