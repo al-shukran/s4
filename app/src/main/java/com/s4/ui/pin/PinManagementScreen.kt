@@ -77,7 +77,10 @@ fun PinManagementScreen(
     var isSubmitting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val isPinSet = repository.isPinSet()
+    // An unreadable PIN cannot be verified, so it is replaced as on the unlock
+    // screen (#45): saved sessions are erased first.
+    var mode by remember { mutableStateOf(resolvePinChangeMode(repository)) }
+    val isChange = mode == PinChangeMode.Change
 
     Scaffold(
         topBar = { S4HeaderBar(showSettings = false, onSettingsClick = {}) },
@@ -108,7 +111,7 @@ fun PinManagementScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = if (isPinSet) "Change PIN" else "Set PIN",
+                    text = if (isChange) "Change PIN" else "Set PIN",
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -117,7 +120,7 @@ fun PinManagementScreen(
                 )
 
                 Text(
-                    text = if (isPinSet) {
+                    text = if (isChange) {
                         "Replace the 6-digit PIN used to protect seed material."
                     } else {
                         "Set a 6-digit PIN to protect seed material."
@@ -167,6 +170,14 @@ fun PinManagementScreen(
                 )
 
                 ErrorBanner(errorMessage)
+
+                ErrorBanner(
+                    if (mode == PinChangeMode.Replace) {
+                        "Your previous PIN could not be read, so a new one is being set. Saved stamping sessions are erased when it is saved."
+                    } else {
+                        ""
+                    },
+                )
             }
 
             Text(
@@ -253,7 +264,7 @@ fun PinManagementScreen(
             }
 
             com.s4.ui.ActionButton(
-                label = if (isPinSet) "Update PIN" else "Set PIN",
+                label = if (isChange) "Update PIN" else "Set PIN",
                 loadingLabel = "Please wait…",
                 busy = isSubmitting,
                 enabled = !isSubmitting,
@@ -266,7 +277,7 @@ fun PinManagementScreen(
                         errorMessage = "PINs do not match."
                         successMessage = ""
                     } else {
-                        if (isPinSet) {
+                        if (isChange) {
                             // Require current PIN verification before change
                             showVerifyDialog = true
                         } else if (!canSubmitAuthPin(AuthPinMode.Setup, repository.getPinLockoutRemainingMs(), newPinText)) {
@@ -285,6 +296,7 @@ fun PinManagementScreen(
                                 }
                                 isSubmitting = false
                                 if (saved) {
+                                    mode = resolvePinChangeMode(repository)
                                     newPinText = ""
                                     confirmPinText = ""
                                     errorMessage = ""

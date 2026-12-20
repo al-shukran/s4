@@ -142,6 +142,28 @@ internal fun canSubmitAuthPin(mode: AuthPinMode, lockoutRemainingMs: Long, typed
     else -> true
 }
 
+/** What the Settings PIN screen does with a new PIN. */
+internal enum class PinChangeMode {
+    /** No PIN is set: the new PIN is set. */
+    Set,
+
+    /** The PIN is readable: the current PIN is verified before it is replaced. */
+    Change,
+
+    /**
+     * The PIN is set but unreadable, so it cannot be verified: the new PIN
+     * replaces it as on the unlock screen ([createPin]), which erases saved
+     * stamping sessions first and keeps the lockout.
+     */
+    Replace,
+}
+
+internal fun resolvePinChangeMode(repository: PinRepository): PinChangeMode = when (resolvePinGate(repository)) {
+    PinGateDecision.NoPinConfigured -> PinChangeMode.Set
+    PinGateDecision.PinUnreadable -> PinChangeMode.Replace
+    is PinGateDecision.Verify -> PinChangeMode.Change
+}
+
 /**
  * Hashes and saves [newPin] as the PIN when no old PIN can be verified (first
  * setup, or replacing a missing or unreadable PIN).
