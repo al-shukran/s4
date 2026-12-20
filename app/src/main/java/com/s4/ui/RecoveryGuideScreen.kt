@@ -52,14 +52,12 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
     val session by viewModel.session.collectAsState()
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
-    var showCopyWarning by remember { mutableStateOf(false) }
 
     val text = remember(session) {
         session?.let {
             RecoveryGuide.render(
                 params             = it.params,
                 seedWordCount      = it.seedWordCount,
-                entropyHex         = it.entropyHex,
                 fingerprint        = it.fingerprint,
                 passphraseUsed     = it.passphraseUsed,
                 passphraseLocation = it.passphraseLocation,
@@ -87,7 +85,8 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
             )
 
         // ── Guide text card ────────────────────────────────────────────────
-        // A session-backed guide holds the wallet's entropy (#26).
+        // A session-backed guide names this wallet's T/N, fingerprint and
+        // passphrase location; it stays hidden until revealed (#26).
         var guideRevealed by remember(text) { mutableStateOf(false) }
         val guideLabel = stringResource(R.string.guide_eyebrow)
         SectionCard(eyebrow = guideLabel) {
@@ -107,34 +106,16 @@ fun RecoveryGuideScreen(viewModel: SplitViewModel, onDone: () -> Unit) {
         }
 
         // ── Actions ────────────────────────────────────────────────────────
-        val copyGuide: () -> Unit = {
-            SecretClipboard.copy(context, "S4 recovery guide", text)
-            copied = true
-        }
-
         ActionButton(
             label        = if (copied) stringResource(R.string.guide_copied) else stringResource(R.string.copy_guide),
             loadingLabel = stringResource(R.string.copying),
             busy         = false,
             onClick      = {
-                // The session-backed guide embeds the wallet's entropy (byte-equivalent
-                // of the seed); gate that copy behind an explicit risk confirmation.
-                if (session != null) showCopyWarning = true else copyGuide()
+                SecretClipboard.copy(context, "S4 recovery guide", text)
+                copied = true
             },
             modifier = Modifier.fillMaxWidth(),
         )
-
-        if (showCopyWarning) {
-            ClipboardRiskDialog(
-                title     = stringResource(R.string.copy_guide_title),
-                message   = stringResource(R.string.copy_guide_message),
-                onConfirm = {
-                    showCopyWarning = false
-                    copyGuide()
-                },
-                onDismiss = { showCopyWarning = false },
-            )
-        }
 
         TextButton(
             onClick  = onDone,

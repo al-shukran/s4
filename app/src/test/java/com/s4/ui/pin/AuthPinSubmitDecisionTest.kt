@@ -360,7 +360,6 @@ class AuthPinSubmitDecisionTest {
         threshold = 2,
         shareCount = 3,
         shares = listOf("a", "b", "c"),
-        entropyHex = "00112233445566778899aabbccddeeff",
         seedWordCount = 12,
         fingerprint = "f",
         passphraseUsed = false,

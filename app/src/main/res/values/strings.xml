@@ -80,12 +80,10 @@
 
     <!-- Recovery guide screen -->
     <string name="guide_title">Recovery Guide</string>
-    <string name="guide_subtitle">Copy this and write it by hand next to your shares — your beneficiary can recover the wallet with any SLIP-39 + BIP-39 tool, no app needed.</string>
+    <string name="guide_subtitle">Copy this and write it by hand next to your shares. It holds no part of the seed — your beneficiary combines the shares to recover the wallet with any SLIP-39 + BIP-39 tool, no app needed.</string>
     <string name="guide_eyebrow">Verbatim guide</string>
     <string name="copy_guide">Copy guide</string>
     <string name="guide_copied">✓  Guide copied</string>
-    <string name="copy_guide_title">Copy the guide to the clipboard?</string>
-    <string name="copy_guide_message">This guide embeds the wallet\'s entropy — byte-equivalent to the seed itself — and is copied to the system clipboard, where it can be read by other apps (keyboards, accessibility tools) and persists after this app closes. Only proceed if you trust this device.</string>
 
     <!-- Stamping sessions: save -->
     <string name="save_for_stamping">Save for stamping</string>

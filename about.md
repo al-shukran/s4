@@ -27,7 +27,7 @@ Alongside your shares, S4 writes you a short, plain-language **Recovery Guide**.
 
 This matters more than it sounds: your safety plan does not depend on this app surviving, on you being around to explain, or on your family learning any jargon. The note does the explaining.
 
-The app copies this guide for you after every split — but the full text is reproduced here verbatim, so you never have to write it out by hand. Fill in your real values once — `<N>` (total shares), `<T>` (minimum needed), plus the entropy hex and fingerprint shown on S4's split screen — and hand-write the finished guide next to the shares. If your wallet uses an extra passphrase, S4 adds one extra paragraph noting that the passphrase is kept separately.
+The app copies this guide for you after every split — but the full text is reproduced here verbatim, so you never have to write it out by hand. Fill in your real values once — `<N>` (total shares), `<T>` (minimum needed), plus the fingerprint shown on S4's split screen — and hand-write the finished guide next to the shares. Leave `<hex>` as it is: whoever recovers the wallet gets that value from the shares, so the guide itself holds no part of the seed. If your wallet uses an extra passphrase, S4 adds one extra paragraph noting that the passphrase is kept separately.
 
 ```
 RECOVERY GUIDE — keep this with your shares.
@@ -43,6 +43,7 @@ To recover the wallet:
 3. Convert it to the seed words (16 bytes give 12 words, 20 give 15, 24 give 18, 28 give 21, 32 give 24) at iancoleman.io/bip39 ("Raw Entropy" tab), or with:
    pip install mnemonic
    python -c "from mnemonic import Mnemonic; print(Mnemonic('english').to_mnemonic(bytes.fromhex('<hex>')))"
+   (replace <hex> with the hex from step 2)
 
 4. Import the 12, 15, 18, 21 or 24 seed words into any BIP-39 wallet — that is the whole wallet. The fingerprint you should see is <fingerprint>.
 

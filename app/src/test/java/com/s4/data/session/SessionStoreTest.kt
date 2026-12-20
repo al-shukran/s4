@@ -60,7 +60,6 @@ class SessionStoreTest {
                 "analyst anatomy animal annual antenna anyway appeal apple approve april apron area " +
                 "army aroma",
         ),
-        entropyHex = "1a2b3c4d5e6f708192a3b4c5d6e7f890112233445566778899aabbccddeeff0011",
         seedWordCount = 24,
         fingerprint = "0123456789abcdef",
         passphraseUsed = false,
@@ -91,12 +90,12 @@ class SessionStoreTest {
     @Test
     fun `multiple sessions coexist independently`() {
         val codeA = sessionStore.save(session)!!
-        val codeB = sessionStore.save(session.copy(entropyHex = "fefe"))!!
+        val codeB = sessionStore.save(session.copy(fingerprint = "fefefefefefefefe"))!!
 
         assertNotEquals(codeA, codeB)
         assertEquals(setOf(codeA, codeB), sessionStore.codes().toSet())
         assertEquals(session, sessionStore.load(codeA))
-        assertEquals(session.copy(entropyHex = "fefe"), sessionStore.load(codeB))
+        assertEquals(session.copy(fingerprint = "fefefefefefefefe"), sessionStore.load(codeB))
     }
 
     @Test
@@ -137,12 +136,12 @@ class SessionStoreTest {
         // Regression guard for the bug where delete() rewrote the registry as
         // plaintext, hiding every session in the list.
         val codeA = sessionStore.save(session)!!
-        val codeB = sessionStore.save(session.copy(entropyHex = "fefe"))!!
+        val codeB = sessionStore.save(session.copy(fingerprint = "fefefefefefefefe"))!!
 
         sessionStore.delete(codeA)
 
         assertEquals(listOf(codeB), sessionStore.codes())
-        assertEquals(session.copy(entropyHex = "fefe"), sessionStore.load(codeB))
+        assertEquals(session.copy(fingerprint = "fefefefefefefefe"), sessionStore.load(codeB))
         assertNull(sessionStore.load(codeA))
         val registry = prefs.getString("stamp_session_codes", null)
         assertNotNull("registry must still be written", registry)
@@ -211,7 +210,7 @@ class SessionStoreTest {
     @Test
     fun `codes excludes expired sessions and sweeps them`() {
         sessionStore.save(session.copy(createdAt = now))!! // expires when now > 11000
-        val survivor = sessionStore.save(session.copy(entropyHex = "fefe", createdAt = now + 5_000))!!
+        val survivor = sessionStore.save(session.copy(fingerprint = "fefefefefefefefe", createdAt = now + 5_000))!!
 
         now = 1_000L + 12_000L
 
@@ -221,7 +220,7 @@ class SessionStoreTest {
     @Test
     fun `sweepExpired removes only the expired sessions`() {
         val expiring = sessionStore.save(session.copy(createdAt = now))!! // expires when now > 11000
-        val survivor = sessionStore.save(session.copy(entropyHex = "fefe", createdAt = now + 5_000))!!
+        val survivor = sessionStore.save(session.copy(fingerprint = "fefefefefefefefe", createdAt = now + 5_000))!!
 
         now = 1_000L + 12_000L
         sessionStore.sweepExpired()
@@ -266,10 +265,10 @@ class SessionStoreTest {
     @Test
     fun `save refuses to overwrite an unreadable registry`() {
         val codeA = sessionStore.save(session)!!
-        sessionStore.save(session.copy(entropyHex = "fefe"))!!
+        sessionStore.save(session.copy(fingerprint = "fefefefefefefefe"))!!
         prefs.edit().putString("stamp_session_codes", "enc:broken").commit()
 
-        assertNull("save must fail rather than replace the registry", sessionStore.save(session.copy(entropyHex = "abab")))
+        assertNull("save must fail rather than replace the registry", sessionStore.save(session.copy(fingerprint = "abababababababab")))
         assertEquals("enc:broken", prefs.getString("stamp_session_codes", null))
         assertEquals(2, sessionStore.storedCodes().size)
         assertTrue(prefs.contains("stamp_session_$codeA"))
@@ -299,7 +298,7 @@ class SessionStoreTest {
     @Test
     fun `wipeAll erases listed and unlisted sessions even with an unreadable registry`() {
         sessionStore.save(session)!!
-        sessionStore.save(session.copy(entropyHex = "fefe"))!!
+        sessionStore.save(session.copy(fingerprint = "fefefefefefefefe"))!!
         prefs.edit().putString("stamp_session_codes", "enc:broken").commit()
 
         assertTrue(sessionStore.wipeAll())

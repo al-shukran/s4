@@ -36,7 +36,7 @@ class SplitViewModelClearTest {
         }
         val viewModel = ViewModelProvider(store, factory)[SplitViewModel::class.java]
         viewModel.resumeSession(
-            SplitSession(SplitParams(2, 3), listOf("a", "b", "c"), "00", 12, "f", false, ""),
+            SplitSession(SplitParams(2, 3), listOf("a", "b", "c"), 12, "f", false, ""),
             "ABCDEF",
         )
         assertNotNull(viewModel.session.value)

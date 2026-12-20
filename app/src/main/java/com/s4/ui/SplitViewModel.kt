@@ -33,8 +33,6 @@ data class SplitSession(
     val params: SplitParams,
     /** SLIP-39 mnemonic shares — one 20/23/27/30/33-word phrase per share. */
     val shares: List<String>,
-    /** The split BIP-39 entropy as hex — pre-filled into the Recovery Guide. */
-    val entropyHex: String,
     /** BIP-39 seed word count (12/15/18/21/24), derived from the entropy size. */
     val seedWordCount: Int,
     /** SHA-256 fingerprint of the derived seed, shown at split and restore. */
@@ -99,7 +97,6 @@ class SplitViewModel : ViewModel() {
                 _session.value = SplitSession(
                     params = params,
                     shares = shares,
-                    entropyHex = entropy.toHex(),
                     seedWordCount = words.size,
                     fingerprint = fingerprint,
                     passphraseUsed = passphrase.isNotEmpty(),
@@ -148,15 +145,12 @@ class SplitViewModel : ViewModel() {
     override fun onCleared() {
         dismissResult()
     }
-
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }
 
 /** Maps a persisted [StampingSession] back into the in-memory [SplitSession]. */
 fun StampingSession.toSplitSession(): SplitSession = SplitSession(
     params = SplitParams(threshold, shareCount),
     shares = shares,
-    entropyHex = entropyHex,
     seedWordCount = seedWordCount,
     fingerprint = fingerprint,
     passphraseUsed = passphraseUsed,
@@ -169,7 +163,6 @@ fun SplitSession.toStampingSession(createdAt: Long = System.currentTimeMillis())
         threshold = params.threshold,
         shareCount = params.shareCount,
         shares = shares,
-        entropyHex = entropyHex,
         seedWordCount = seedWordCount,
         fingerprint = fingerprint,
         passphraseUsed = passphraseUsed,

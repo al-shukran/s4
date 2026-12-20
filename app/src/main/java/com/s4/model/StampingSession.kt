@@ -29,8 +29,6 @@ data class StampingSession(
     val shareCount: Int,
     /** SLIP-39 mnemonic shares — one 20/23/27/30/33-word phrase per share. */
     val shares: List<String>,
-    /** The split BIP-39 entropy as hex. */
-    val entropyHex: String,
     /** BIP-39 seed word count (12/15/18/21/24). */
     val seedWordCount: Int,
     /** SHA-256 fingerprint of the derived seed. */
