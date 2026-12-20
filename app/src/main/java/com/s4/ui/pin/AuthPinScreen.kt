@@ -16,24 +16,22 @@
 
 package com.s4.ui.pin
 
-import com.s4.ui.secretInputSemantics
-import com.s4.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,16 +43,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.s4.R
 import com.s4.data.crypto.PinManager
 import com.s4.data.repository.PinLockoutPolicy
 import com.s4.data.repository.PinRepository
 import com.s4.ui.ErrorBanner
+import com.s4.ui.components.ClearAirField
+import com.s4.ui.components.LockEmblem
+import com.s4.ui.secretInputSemantics
+import com.s4.ui.theme.S4Theme
+import com.s4.ui.theme.S4Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -106,22 +109,11 @@ fun AuthPinScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 24.dp, vertical = 32.dp)
+                .padding(horizontal = 20.dp, vertical = 24.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(20.dp),
-                )
-            }
+            LockEmblem(Icons.Outlined.Lock, Modifier.align(Alignment.CenterHorizontally))
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -129,40 +121,37 @@ fun AuthPinScreen(
             ) {
                 Text(
                     text = if (inSetupMode) "Create PIN" else "Enter PIN",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = S4Type.display,
+                    color = S4Theme.colors.ink,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
-
                 Text(
                     text = if (inSetupMode) {
                         "Set a 6-digit PIN to protect seed material. It is required every time the app opens."
                     } else {
                         "Unlock S4 with your PIN."
                     },
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = S4Type.body,
+                    color = S4Theme.colors.ink2,
                     textAlign = TextAlign.Center,
-                    lineHeight = 18.sp,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // Masking hides the digits on screen only (#26).
                 val pinHidden = stringResource(R.string.secret_hidden_format, "PIN")
-                OutlinedTextField(
+                ClearAirField(
                     value = pinText,
                     onValueChange = { input ->
                         pinText = sanitizePinInput(input)
                         errorMessage = ""
                     },
-                    label = { Text(if (inSetupMode) "New PIN (6 digits)" else "Enter PIN") },
+                    label = if (inSetupMode) "New PIN (6 digits)" else "Enter PIN",
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -172,13 +161,13 @@ fun AuthPinScreen(
                 )
 
                 if (inSetupMode) {
-                    OutlinedTextField(
+                    ClearAirField(
                         value = confirmPinText,
                         onValueChange = { input ->
                             confirmPinText = sanitizePinInput(input)
                             errorMessage = ""
                         },
-                        label = { Text("Confirm PIN") },
+                        label = "Confirm PIN",
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
@@ -198,22 +187,32 @@ fun AuthPinScreen(
                 )
 
                 if (isLocked) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ErrorOutline,
+                            contentDescription = null,
+                            tint = S4Theme.colors.rose,
+                            modifier = Modifier.padding(top = 1.dp).size(16.dp),
+                        )
+                        Text(
+                            text = "Too many failed attempts. PIN locked for $remainingSeconds s.",
+                            style = S4Type.small,
+                            color = S4Theme.colors.rose,
+                        )
+                    }
+                }
+
+                if (inSetupMode) {
                     Text(
-                        text = "Too many failed attempts. PIN locked for $remainingSeconds s.",
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
+                        text = "Stored as a PBKDF2-HMAC-SHA256 hash (120,000 rounds). Not recoverable — remember it. If you forget it, you must reinstall the app.",
+                        style = S4Type.small,
+                        color = S4Theme.colors.ink2,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
-            }
-
-            if (inSetupMode) {
-                Text(
-                    text = "Stored as a PBKDF2-HMAC-SHA256 hash (120,000 rounds). Not recoverable — remember it. If you forget it, you must reinstall the app.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 16.sp,
-                )
             }
 
             com.s4.ui.ActionButton(

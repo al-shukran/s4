@@ -16,18 +16,19 @@
 
 package com.s4.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,19 +41,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.s4.R
 import com.s4.data.repository.PinRepository
 import com.s4.data.repository.SessionRepository
+import com.s4.ui.components.ActionTone
+import com.s4.ui.components.ClearAirDialog
+import com.s4.ui.components.FingerprintLine
 import com.s4.ui.components.S4HeaderBar
+import com.s4.ui.components.TextAction
 import com.s4.ui.pin.PinVerifyDialog
-import com.s4.ui.theme.MonoMeta
-import com.s4.ui.theme.RobotoMono
+import com.s4.ui.theme.S4Theme
+import com.s4.ui.theme.S4Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,7 +108,7 @@ fun SplitResultScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 28.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             // ── Header ─────────────────────────────────────────────────────────
@@ -128,181 +128,144 @@ fun SplitResultScreen(
 
             // Fingerprint strip
             SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = buildAnnotatedString {
-                            append(fingerprintPrefix)
-                            withStyle(
-                                SpanStyle(
-                                    fontFamily    = RobotoMono,
-                                    fontWeight    = FontWeight.Bold,
-                                    color         = MaterialTheme.colorScheme.primary,
-                                    letterSpacing = 1.0.sp,
-                                ),
-                            ) { append(sess.fingerprint) }
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+                FingerprintLine(fingerprintPrefix, sess.fingerprint)
             }
 
             // Saved stamping session: the paper-written code + expiry policy
             savedCode?.let { code ->
-                SectionCard(eyebrow = stringResource(R.string.saved_session_eyebrow)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text  = stringResource(R.string.saved_code_label),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text  = code,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontFamily = RobotoMono,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            letterSpacing = 3.0.sp,
-                        )
-                        Text(
-                            text  = stringResource(R.string.saved_code_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text  = stringResource(R.string.saved_expiry_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                SectionCard(eyebrow = stringResource(R.string.saved_session_eyebrow), spacing = 0.dp) {
+                    Text(
+                        text  = stringResource(R.string.saved_code_label),
+                        style = S4Type.rowTitle,
+                        color = S4Theme.colors.ink2,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text  = code,
+                        style = S4Type.code,
+                        color = S4Theme.colors.vault,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text  = stringResource(R.string.saved_code_hint),
+                        style = S4Type.small,
+                        color = S4Theme.colors.ink2,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text  = stringResource(R.string.saved_expiry_note),
+                        style = S4Type.small,
+                        color = S4Theme.colors.ink2,
+                    )
                 }
             }
 
             // Share cards
-            sess.shares.forEachIndexed { index, mnemonic ->
-                ShareCard(index = index + 1, mnemonic = mnemonic)
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                sess.shares.forEachIndexed { index, mnemonic ->
+                    ShareCard(index = index + 1, mnemonic = mnemonic)
+                }
             }
         }
 
         // ── Actions ────────────────────────────────────────────────────────
-        ErrorBanner(if (saveFailed) stringResource(R.string.save_failed) else "")
+        Column {
+            ErrorBanner(if (saveFailed) stringResource(R.string.save_failed) else "", Modifier.padding(bottom = 8.dp))
 
-        if (savedCode == null) {
-            TextButton(
-                onClick = {
-                    // Always behind the PIN, even with no PIN record on disk.
-                    if (session != null) showSavePinDialog = true
-                },
-                enabled  = session != null && !isSaving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("saveForStamping"),
-            ) {
-                Text(
-                    text  = if (isSaving) stringResource(R.string.saving) else stringResource(R.string.save_for_stamping),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (savedCode == null) {
+                TextAction(
+                    label = if (isSaving) stringResource(R.string.saving) else stringResource(R.string.save_for_stamping),
+                    onClick = {
+                        // Always behind the PIN, even with no PIN record on disk.
+                        if (session != null) showSavePinDialog = true
+                    },
+                    enabled  = session != null && !isSaving,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("saveForStamping"),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+
+            if (showSavePinDialog && session != null) {
+                PinVerifyDialog(
+                    repository   = pinRepository,
+                    title        = stringResource(R.string.save_pin_title),
+                    description  = stringResource(R.string.save_pin_description),
+                    confirmLabel = stringResource(R.string.save_for_stamping),
+                    onDismiss    = { showSavePinDialog = false },
+                    onVerified   = {
+                        showSavePinDialog = false
+                        saveSession(session)
+                    },
                 )
             }
-        }
 
-        if (showSavePinDialog && session != null) {
-            PinVerifyDialog(
-                repository   = pinRepository,
-                title        = stringResource(R.string.save_pin_title),
-                description  = stringResource(R.string.save_pin_description),
-                confirmLabel = stringResource(R.string.save_for_stamping),
-                onDismiss    = { showSavePinDialog = false },
-                onVerified   = {
-                    showSavePinDialog = false
-                    saveSession(session)
-                },
+            val copyText = session?.shares?.joinToString("\n")
+            ActionButton(
+                label        = if (copied) stringResource(R.string.copied) else stringResource(R.string.copy_all),
+                loadingLabel = stringResource(R.string.copying),
+                busy         = false,
+                enabled      = copyText != null,
+                onClick      = { if (copyText != null) showCopyWarning = true },
+                modifier     = Modifier.fillMaxWidth(),
+                touchOnly    = true,
             )
-        }
 
-        val copyText = session?.shares?.joinToString("\n")
-        ActionButton(
-            label        = if (copied) stringResource(R.string.copied) else stringResource(R.string.copy_all),
-            loadingLabel = stringResource(R.string.copying),
-            busy         = false,
-            enabled      = copyText != null,
-            onClick      = { if (copyText != null) showCopyWarning = true },
-            modifier     = Modifier.fillMaxWidth(),
-            touchOnly    = true,
-        )
-
-        if (showCopyWarning && copyText != null) {
-            ClipboardRiskDialog(
-                title    = stringResource(R.string.copy_seed_title),
-                message  = stringResource(R.string.copy_seed_message),
-                onConfirm = {
-                    showCopyWarning = false
-                    SecretClipboard.copy(context, "S4 seed shares", copyText)
-                    copied = true
-                },
-                onDismiss = { showCopyWarning = false },
-            )
-        }
-
-        TextButton(
-            onClick  = onOpenGuide,
-            enabled  = session != null,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                stringResource(R.string.recovery_guide),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        if (savedCode != null) {
-            TextButton(
-                onClick  = { showDoneStampingConfirm = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("doneStamping"),
-            ) {
-                Text(
-                    stringResource(R.string.done_stamping),
-                    color = MaterialTheme.colorScheme.error,
+            if (showCopyWarning && copyText != null) {
+                ClipboardRiskDialog(
+                    title    = stringResource(R.string.copy_seed_title),
+                    message  = stringResource(R.string.copy_seed_message),
+                    onConfirm = {
+                        showCopyWarning = false
+                        SecretClipboard.copy(context, "S4 seed shares", copyText)
+                        copied = true
+                    },
+                    onDismiss = { showCopyWarning = false },
                 )
             }
-        }
 
-        if (showDoneStampingConfirm && savedCode != null) {
-            AlertDialog(
-                onDismissRequest = { showDoneStampingConfirm = false },
-                title = { Text(stringResource(R.string.done_stamping_confirm_title)) },
-                text  = { Text(stringResource(R.string.done_stamping_confirm_message, savedCode)) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showDoneStampingConfirm = false
-                            scope.launch { sessionRepository.delete(savedCode) }
-                            onDone()
-                        },
-                    ) {
-                        Text(stringResource(R.string.erase))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDoneStampingConfirm = false }) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                },
+            Spacer(Modifier.height(8.dp))
+            TextAction(
+                label    = stringResource(R.string.recovery_guide),
+                onClick  = onOpenGuide,
+                enabled  = session != null,
+                modifier = Modifier.fillMaxWidth(),
             )
-        }
 
-        TextButton(
-            onClick  = onDone,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                stringResource(R.string.done),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (savedCode != null) {
+                TextAction(
+                    label    = stringResource(R.string.done_stamping),
+                    onClick  = { showDoneStampingConfirm = true },
+                    tone     = ActionTone.Danger,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("doneStamping"),
+                )
+            }
+
+            if (showDoneStampingConfirm && savedCode != null) {
+                ClearAirDialog(
+                    title = stringResource(R.string.done_stamping_confirm_title),
+                    text  = stringResource(R.string.done_stamping_confirm_message, savedCode),
+                    onDismissRequest = { showDoneStampingConfirm = false },
+                    confirmLabel = stringResource(R.string.erase),
+                    destructive = true,
+                    onConfirm = {
+                        showDoneStampingConfirm = false
+                        scope.launch { sessionRepository.delete(savedCode) }
+                        onDone()
+                    },
+                    dismissLabel = stringResource(R.string.cancel),
+                    onDismiss = { showDoneStampingConfirm = false },
+                )
+            }
+
+            TextAction(
+                label    = stringResource(R.string.done),
+                onClick  = onDone,
+                tone     = ActionTone.Quiet,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         }
@@ -313,35 +276,32 @@ fun SplitResultScreen(
 // ShareCard
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * A single share card: numbered badge on the left, mnemonic words on the right.
- * The left accent strip uses primaryContainer to create visual scan-ability.
- */
+/** A single share card: numbered badge on the left, mnemonic words on the right. */
 @Composable
 private fun ShareCard(index: Int, mnemonic: String) {
     // Each share is revealed to accessibility services on its own (#26).
     var revealed by remember(mnemonic) { mutableStateOf(false) }
     val label = stringResource(R.string.share_label_format, index)
-    SectionCard {
+    SectionCard(edge = BorderStroke(1.5.dp, S4Theme.colors.edge)) {
         Row(
             modifier              = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment     = Alignment.Top,
         ) {
             ShareIndexBadge(index = index)
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text  = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = S4Type.rowTitle,
+                    color = S4Theme.colors.ink,
                 )
                 Text(
                     text  = mnemonic,
-                    style = MonoMeta.data,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = S4Type.data,
+                    color = S4Theme.colors.ink,
                     modifier = Modifier
                         .testTag("share_$index")
                         .secretSemantics(

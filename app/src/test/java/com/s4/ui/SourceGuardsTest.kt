@@ -124,8 +124,10 @@ class SourceGuardsTest {
             .filter { it.extension == "kt" && !it.path.startsWith(pinDir.path) }
             .flatMap { file ->
                 val text = file.readText()
-                listOf("OutlinedTextField", "BasicTextField", " TextField").flatMap { calls(text, it) }
+                listOf("OutlinedTextField", "BasicTextField", " TextField", "ClearAirField").flatMap { calls(text, it) }
                     .filter { !it.contains("resumeCodeInput") && !it.contains("keyboardOptions = SecretKeyboardOptions") }
+                    // The kit field declares the parameter and passes it on; its callers are checked.
+                    .filter { file.name != "ClearAirField.kt" || !(it.contains("keyboardOptions = keyboardOptions") || it.contains("keyboardOptions: KeyboardOptions")) }
                     .map { "${file.name}: ${it.lineSequence().first()}" }
             }
             .toList()
@@ -200,8 +202,9 @@ class SourceGuardsTest {
     fun dialogsWithTextFieldsShieldTheirWindow() {
         val offenders = mainSources.walkTopDown().filter { it.extension == "kt" }
             .flatMap { file ->
-                calls(file.readText(), "AlertDialog")
-                    .filter { "TextField(" in it && "ShieldDialogWindow()" !in it }
+                val text = file.readText()
+                (calls(text, "AlertDialog") + calls(text, "ClearAirDialog"))
+                    .filter { ("TextField(" in it || "ClearAirField(" in it) && "ShieldDialogWindow()" !in it }
                     .map { file.name }
             }
             .toList()

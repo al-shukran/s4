@@ -1,4 +1,6 @@
 <resources>
     <!-- Launcher icon background — deep indigo to match the new brand accent -->
     <color name="ic_launcher_background">#1E1B4B</color>
+    <!-- Window background before the first frame: the Clear Air paper -->
+    <color name="s4_paper">#FBF6EC</color>
 </resources>

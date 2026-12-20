@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
  * tints them via [LocalContentColor] — selected/unselected states follow the
  * theme tokens instead of a hardcoded brand color.
  */
-private const val ICON_STROKE_WIDTH = 2f
+private const val ICON_STROKE_WIDTH = 1.75f
 
 val SplitIcon: ImageVector = ImageVector.Builder(
     name = "SplitIcon",
@@ -83,5 +83,37 @@ val RestoreIcon: ImageVector = ImageVector.Builder(
         moveTo(3f, 8f)
         lineTo(3f, 12f)
         lineTo(7f, 12f)
+    }
+}.build()
+
+/** Two sliders: the settings entry in the header. */
+val SettingsSlidersIcon: ImageVector = ImageVector.Builder(
+    name = "SettingsSlidersIcon",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).apply {
+    path(
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = ICON_STROKE_WIDTH,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+    ) {
+        moveTo(3f, 7f)
+        lineTo(13f, 7f)
+        moveTo(19f, 7f)
+        lineTo(21f, 7f)
+        moveTo(3f, 17f)
+        lineTo(5f, 17f)
+        moveTo(11f, 17f)
+        lineTo(21f, 17f)
+        // Knobs.
+        moveTo(13f, 7f)
+        arcTo(3f, 3f, 0f, true, true, 19f, 7f)
+        arcTo(3f, 3f, 0f, true, true, 13f, 7f)
+        moveTo(5f, 17f)
+        arcTo(3f, 3f, 0f, true, true, 11f, 17f)
+        arcTo(3f, 3f, 0f, true, true, 5f, 17f)
     }
 }.build()

@@ -20,15 +20,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
-/**
- * S4 shapes — slightly softer than the old hairline look, but still intentional
- * and precise. Large containers get 16dp, cards and inputs 10dp, chips 6dp.
- * Nothing exceeds 20dp — no pill blobs.
- */
+/** Clear Air radii: 12 tile and emblem, 16 field and note, 24 island, 28 dialog. */
 val S4Shapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),    // suggestion chips, small badges
-    small      = RoundedCornerShape(10.dp),   // buttons, text fields, small cards
-    medium     = RoundedCornerShape(12.dp),   // cards, dialogs
-    large      = RoundedCornerShape(16.dp),   // bottom sheets, large panels
-    extraLarge = RoundedCornerShape(20.dp),   // drawers (unused currently)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
+
+/** Buttons and suggestion chips. */
+val CapsuleShape = RoundedCornerShape(percent = 50)

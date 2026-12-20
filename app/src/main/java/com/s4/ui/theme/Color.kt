@@ -16,63 +16,83 @@
 
 package com.s4.ui.theme
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// ─────────────────────────────────────────────────────────────────────────────
-// S4 Design System — Dual-polished color tokens
-//
-// Philosophy: deep-space dark mode + crisp warm-white light mode.
-// Both modes are first-class. The indigo/violet primary has enough contrast
-// against both surface treatments; amber is used sparingly for emphasis only.
-// ─────────────────────────────────────────────────────────────────────────────
+/**
+ * The S4 Clear Air palette, day and night: paper and ink, flat surfaces, one
+ * accent at a time. [spark] marks the active tab and the caret, [vault] marks
+ * what is saved, [rose] marks what is wrong or destructive.
+ */
+@Immutable
+data class S4Palette(
+    val paper: Color,
+    val island: Color,
+    val raised: Color,
+    val hairline: Color,
+    val ink: Color,
+    val ink2: Color,
+    val ink3: Color,
+    val edge: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val spark: Color,
+    val sparkText: Color,
+    val sparkWash: Color,
+    val vault: Color,
+    val rose: Color,
+    val roseWash: Color,
+    val onRose: Color,
+    val brandTile: Color,
+    val onBrandTile: Color,
+    val scrimAlpha: Float,
+)
 
-// Brand / accent
-val Indigo400  = Color(0xFF818CF8)   // light-mode tint
-val Indigo500  = Color(0xFF6366F1)   // brand primary (both modes)
-val Indigo600  = Color(0xFF4F46E5)   // dark-mode on-primary
-val Indigo100  = Color(0xFFE0E7FF)   // light primary container
-val Indigo900  = Color(0xFF1E1B4B)   // dark primary container
+internal val S4DayPalette = S4Palette(
+    paper = Color(0xFFFBF6EC),
+    island = Color(0xFFFFFDF8),
+    raised = Color(0xFFF2ECE0),
+    hairline = Color(0xFFE6DDCC),
+    ink = Color(0xFF2B2530),
+    ink2 = Color(0xFF665E6B),
+    ink3 = Color(0xFF8E8692),
+    edge = Color(0xFF8E8692),
+    primary = Color(0xFF2B2530),
+    onPrimary = Color(0xFFFBF6EC),
+    spark = Color(0xFFF2A14A),
+    sparkText = Color(0xFF94500C),
+    sparkWash = Color(0xFFFAE8D2),
+    vault = Color(0xFF2A56A8),
+    rose = Color(0xFFB3261E),
+    roseWash = Color(0xFFF8E1DE),
+    onRose = Color(0xFFFFFDF8),
+    brandTile = Color(0xFF1E1B4B),
+    onBrandTile = Color(0xFFFFFFFF),
+    scrimAlpha = 0.34f,
+)
 
-// Semantic amber (caution / fingerprint highlight)
-val Amber400   = Color(0xFFFBBF24)
-val Amber900   = Color(0xFF78350F)
+internal val S4NightPalette = S4Palette(
+    paper = Color(0xFF151317),
+    island = Color(0xFF1F1C22),
+    raised = Color(0xFF2A262E),
+    hairline = Color(0xFF36313B),
+    ink = Color(0xFFF5EFE4),
+    ink2 = Color(0xFFABA3AE),
+    ink3 = Color(0xFF8A828D),
+    edge = Color(0xFF8A828D),
+    primary = Color(0xFFFBF6EC),
+    onPrimary = Color(0xFF2B2530),
+    spark = Color(0xFFF2A14A),
+    sparkText = Color(0xFFF2A14A),
+    sparkWash = Color(0xFF382A1F),
+    vault = Color(0xFF8DBBFF),
+    rose = Color(0xFFFF8A80),
+    roseWash = Color(0xFF3A1F22),
+    onRose = Color(0xFF2B2530),
+    brandTile = Color(0xFF5B57E0),
+    onBrandTile = Color(0xFFFFFFFF),
+    scrimAlpha = 0.58f,
+)
 
-// Semantic teal (success / tertiary)
-val Teal400    = Color(0xFF2DD4BF)
-val Teal900    = Color(0xFF134E4A)
-
-// ── Dark-mode neutrals  (deep space) ─────────────────────────────────────────
-val DarkBg              = Color(0xFF0C0D12)   // near-black canvas
-val DarkSurface         = Color(0xFF0C0D12)
-val DarkSurfaceVariant  = Color(0xFF1A1C25)   // card / input container
-val DarkSurfaceContainerLowest = Color(0xFF080910)
-val DarkSurfaceContainerLow    = Color(0xFF111318)
-val DarkSurfaceContainer       = Color(0xFF15171F)
-val DarkSurfaceContainerHigh   = Color(0xFF1A1C25)
-val DarkSurfaceContainerHighest = Color(0xFF1F2230)
-val DarkOutline         = Color(0xFF2D3148)   // hairline borders
-val DarkOutlineVariant  = Color(0xFF1E2138)
-val DarkOnBg            = Color(0xFFF1F2F8)   // near-white text
-val DarkOnSurfaceVariant = Color(0xFF8B8FA8)  // muted secondary text
-val DarkPrimary         = Indigo400           // 0xFF818CF8
-val DarkSecondary       = Color(0xFFA5AACC)
-val DarkTertiary        = Teal400
-val DarkError           = Color(0xFFFF7B6B)
-
-// ── Light-mode neutrals  (warm white) ────────────────────────────────────────
-val LightBg             = Color(0xFFF7F7FA)   // warm cool-white canvas
-val LightSurface        = Color(0xFFF7F7FA)
-val LightSurfaceVariant = Color(0xFFEEEFF5)
-val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
-val LightSurfaceContainerLow    = Color(0xFFF2F3F8)
-val LightSurfaceContainer       = Color(0xFFECEDF3)
-val LightSurfaceContainerHigh   = Color(0xFFE6E7EE)
-val LightSurfaceContainerHighest = Color(0xFFE0E1E9)
-val LightOutline        = Color(0xFFCACDDF)
-val LightOutlineVariant = Color(0xFFD8DAE8)
-val LightOnBg           = Color(0xFF0E0F1A)   // near-black text
-val LightOnSurfaceVariant = Color(0xFF5A5E7A)
-val LightPrimary        = Indigo500           // 0xFF6366F1
-val LightSecondary      = Color(0xFF5B5F80)
-val LightTertiary       = Color(0xFF0F766E)
-val LightError          = Color(0xFFD32F2F)
+internal val LocalS4Palette = staticCompositionLocalOf { S4DayPalette }

@@ -16,25 +16,29 @@
 
 package com.s4.ui
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,18 +46,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.s4.R
 import com.s4.data.repository.PinRepository
 import com.s4.data.repository.SessionRepository
 import com.s4.model.StampingSession
+import com.s4.ui.components.ActionTone
+import com.s4.ui.components.ClearAirDialog
+import com.s4.ui.components.Hairline
 import com.s4.ui.components.S4HeaderBar
+import com.s4.ui.components.TextAction
 import com.s4.ui.pin.PinVerifyDialog
-import com.s4.ui.theme.RobotoMono
+import com.s4.ui.theme.S4Theme
+import com.s4.ui.theme.S4Type
+import com.s4.ui.theme.pressScale
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -97,60 +104,56 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 20.dp, vertical = 28.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             ScreenHeader(
                 title = "Settings",
                 subtitle = "Manage app protection and preferences.",
             )
 
-            SectionCard(eyebrow = "Security") {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surface,
+            SectionCard(eyebrow = "Security", spacing = 0.dp) {
+                val source = remember { MutableInteractionSource() }
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onManagePin),
+                        .heightIn(min = 64.dp)
+                        .pressScale(source)
+                        .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onManagePin),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Box(
+                        Modifier.size(40.dp).background(S4Theme.colors.raised, CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Lock,
+                            imageVector = Icons.Outlined.Lock,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Change PIN",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "PIN protection is enabled (required)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Filled.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = S4Theme.colors.ink,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(text = "Change PIN", style = S4Type.rowTitle, color = S4Theme.colors.ink)
+                        Text(
+                            text = "PIN protection is enabled (required)",
+                            style = S4Type.small,
+                            color = S4Theme.colors.ink2,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = S4Theme.colors.ink2,
+                    )
                 }
+                Hairline(Modifier.padding(vertical = 16.dp))
                 Text(
                     text = "A mandatory 6-digit PIN protects seed material when the app opens. After 5 failed attempts, a cooldown is enforced. If you forget the PIN, you must reinstall the app.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    style = S4Type.small,
+                    color = S4Theme.colors.ink2,
                 )
             }
 
@@ -159,8 +162,8 @@ fun SettingsScreen(
                 if (sessions.isEmpty()) {
                     Text(
                         text = "No saved sessions. Save a split for metal stamping from the results screen.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = S4Type.small,
+                        color = S4Theme.colors.ink2,
                     )
                 } else {
                     sessions.forEach { session ->
@@ -171,22 +174,21 @@ fun SettingsScreen(
                             onErase = { wipeCode = session.code },
                         )
                     }
+                    Hairline(Modifier.padding(vertical = 4.dp))
                     Text(
                         text = "Tap a session to view its shares. Each session is erased automatically 7 days after saving. Erasing one here is permanent.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
+                        style = S4Type.small,
+                        color = S4Theme.colors.ink2,
                     )
                 }
             }
 
-            TextButton(
+            TextAction(
+                label = "Back",
                 onClick = onBack,
+                tone = ActionTone.Quiet,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Back", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            )
         }
     }
 
@@ -204,27 +206,20 @@ fun SettingsScreen(
     }
 
     if (wipeCode != null) {
-        AlertDialog(
+        ClearAirDialog(
+            title = "Erase this session?",
+            text = "This permanently deletes the shares of session $wipeCode from this phone.",
             onDismissRequest = { wipeCode = null },
-            title = { Text("Erase this session?") },
-            text = { Text("This permanently deletes the shares of session $wipeCode from this phone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        sessionRepository.delete(wipeCode!!)
-                        sessions = loadSessions()
-                        wipeCode = null
-                    },
-                    modifier = Modifier.testTag("confirmEraseSession"),
-                ) {
-                    Text("Erase")
-                }
+            confirmLabel = "Erase",
+            destructive = true,
+            confirmTestTag = "confirmEraseSession",
+            onConfirm = {
+                sessionRepository.delete(wipeCode!!)
+                sessions = loadSessions()
+                wipeCode = null
             },
-            dismissButton = {
-                TextButton(onClick = { wipeCode = null }) {
-                    Text("Cancel")
-                }
-            },
+            dismissLabel = "Cancel",
+            onDismiss = { wipeCode = null },
         )
     }
 }
@@ -268,9 +263,9 @@ private fun SessionRow(
     onErase: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(
             modifier = Modifier
@@ -278,31 +273,20 @@ private fun SessionRow(
                 .clickable(onClick = onOpen),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = session.code,
-                style = MaterialTheme.typography.titleSmall,
-                fontFamily = RobotoMono,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Text(text = session.code, style = S4Type.value, color = S4Theme.colors.vault)
             Text(
                 text = "any ${session.threshold} of ${session.shareCount} shares",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = S4Type.small,
+                color = S4Theme.colors.ink2,
             )
             Text(
                 text = "Expires ${expiryDate(session)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
+                style = S4Type.small,
+                color = S4Theme.colors.ink2,
             )
         }
-        TextButton(onClick = onOpen) {
-            Text("Open", color = MaterialTheme.colorScheme.primary)
-        }
-        TextButton(onClick = onErase) {
-            Text("Erase", color = MaterialTheme.colorScheme.error)
-        }
+        TextAction("Open", onOpen)
+        TextAction("Erase", onErase, tone = ActionTone.Danger)
     }
 }
 
