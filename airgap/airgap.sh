@@ -362,6 +362,14 @@ else
     echo "   ⏭️  Not a Moto G45 — skipping control center lock screen check."
 fi
 
+# ---------------------------------------------------------
+# 8. TURN OFF USB DEBUGGING (LAST STEP)
+# ---------------------------------------------------------
+# Developer options goes first: adb_enabled is switched off last, because
+# adb cannot be reached after that.
+run_defensive adb shell settings put global development_settings_enabled 0
+run_defensive adb shell settings put global adb_enabled 0
+
 echo ""
 if [ "$ANY_FAILURE" -eq 1 ]; then
     echo "⚠️  Completed with errors — see the install summary above."

@@ -5,9 +5,34 @@ bc-crypto-base).
 Pinned commits (verify vectors against these in Phase 2):
 
   bc-slip39        f6f489e508ade61fd77f9b075bbb740b1b038300   (master, 2021-11-23)
-  bc-shamir        cc574cebb6cc201168df42fb09dfa4d99442c548   (master; == vendored)
-  bc-crypto-base   b390df8b986944a13cccdde758f4e567fb408d56   (master; == vendored)
+  bc-shamir        cc574cebb6cc201168df42fb09dfa4d99442c548   (master)
+  bc-crypto-base   b390df8b986944a13cccdde758f4e567fb408d56   (master)
 
 bc-slip39 is deprecated upstream (BC now pushes bc-sskr); we vendor it pinned
 because it targets bc-shamir's split_secret/recover_secret API and verifies
 cleanly against the trezor SLIP-39 vectors.
+
+Local changes, per file, against the pinned commits (checked with a diff of
+each vendored file against its upstream file):
+
+  bc-shamir
+    shamir.c: memzero of the random buffer and of the recovered secret (#19);
+      uint32_t loop counters (code-scanning alerts 1-2).
+
+  bc-crypto-base
+    hmac.c: per-call HMAC state instead of static buffers (#17); key pad and
+      context wipes.
+    pbkdf2.c: memzero of the intermediate digests (#19).
+    bc-crypto-base.h: trimmed to the primitives S4 uses (no crc32.h).
+
+  bc-slip39
+    encrypt.c: extendable backup flag (no salt prefix when set); wipes of the
+      round buffers (#19).
+    encrypt.h: MAX_ITERATION_EXPONENT.
+    rs1024.c, rs1024.h: extendable backup flag selects the checksum
+      customization string.
+    mnemonics.c: extendable flag in the share encoding and checksum; shard
+      count and iteration exponent bounds (MAX_SHARD_COUNT,
+      MAX_ITERATION_EXPONENT); wipes of member and group share buffers;
+      classic (non-extendable) shares written by S4.
+    encoding.c: termination and bounds checks in the string handling.
