@@ -437,7 +437,7 @@ private fun WordChip(word: String) {
  * 2×30) are resolved by trying each candidate in [combineFirst].
  */
 private fun parseShares(input: String): List<List<String>> {
-    val words = input.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val words = splitWords(input)
     require(words.isNotEmpty()) { "enter at least one share" }
     val lengths = LEGAL_SHARE_WORDS.filter { words.size % it == 0 }
     require(lengths.isNotEmpty()) {

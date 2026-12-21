@@ -48,7 +48,7 @@ internal data class SeedEntry(val words: List<String> = emptyList(), val editing
      * being fixed, an empty [text] removes that word.
      */
     fun commit(text: String): SeedEntry {
-        val typed = text.trim().split(WHITESPACE).filter { it.isNotEmpty() }.map { it.lowercase() }
+        val typed = splitWords(text).map { it.lowercase() }
         val k = editing ?: return if (typed.isEmpty()) this else copy(words = words + typed)
         return copy(words = words.take(k) + typed + words.drop(k + 1), editing = null)
     }
@@ -68,7 +68,6 @@ internal data class SeedEntry(val words: List<String> = emptyList(), val editing
 
     companion object {
         val MAX_WORDS = Bip39.VALID_WORD_COUNTS.max()
-        private val WHITESPACE = Regex("\\s+")
     }
 }
 
