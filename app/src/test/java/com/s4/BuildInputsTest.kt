@@ -67,6 +67,22 @@ class BuildInputsTest {
         assertTrue("checksums must be recorded", text.contains("<sha256 value="))
     }
 
+    /** Native code maps the checkout, the NDK and the build directory to fixed paths, so a build at another path or SDK location gives the same APK. */
+    @Test
+    fun nativeCompilationHidesTheBuildPaths() {
+        val cmake = File(root, "app/src/main/cpp/CMakeLists.txt").readText()
+        for (dir in listOf("CMAKE_SOURCE_DIR", "CMAKE_ANDROID_NDK")) {
+            assertTrue(
+                "CMakeLists.txt must map \${$dir} (-ffile-prefix-map), or the APK depends on where the repository or the SDK is installed",
+                cmake.contains("-ffile-prefix-map=\${$dir}=")
+            )
+        }
+        assertTrue(
+            "CMakeLists.txt must set -fdebug-compilation-dir, or the APK depends on the build directory",
+            cmake.contains("-fdebug-compilation-dir=.")
+        )
+    }
+
     /** A stub aapt stands in for the APK: the check must see every way to request a permission. */
     @Test
     fun releaseCheckRejectsEveryKindOfPermissionRequest() {

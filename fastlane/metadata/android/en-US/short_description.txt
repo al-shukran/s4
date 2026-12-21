@@ -1,0 +1,1 @@
+Offline seed backup: split a BIP-39 seed into SLIP-39 shares

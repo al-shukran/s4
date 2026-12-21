@@ -36,7 +36,7 @@ int16_t slip39_word_for_string(const char *word) {
 }
 
 const char *slip39_string_for_word(int16_t word) {
-    if(word < 1024) {
+    if(word >= 0 && word < 1024) {
         return wordlist[word];
     }
 
@@ -78,7 +78,7 @@ uint32_t slip39_words_for_strings(
     uint32_t words_length
 ) {
     char buf[16];
-    uint8_t i=0;
+    size_t i=0;
     uint32_t j=0;
 
 

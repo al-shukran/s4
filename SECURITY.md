@@ -32,7 +32,7 @@ Every S4 release APK is signed by one key. Its certificate SHA-256 is:
 
 The same value is in `tools/release/signing-cert.sha256`. Android build-tools show it with `apksigner verify --print-certs <apk>`. Releases after v0.2.0 also name the commit they were built from (manifest meta-data `com.s4.source_commit`). `tools/release/verify-release.sh <apk> <build-tools-dir>`, run from a clean checkout of that commit, checks the permissions, the signing key and the commit, then prints the provenance record (APK SHA-256, signer, commit) that is published with each release. `make verify-release` builds and checks a release this way.
 
-The build is not yet reproducible: a local build of the same commit does not give a byte-identical APK.
+Unsigned release builds of the same commit are byte-identical when built at different checkout paths and SDK locations (checked on macOS with NDK 29.0.14206865). Release signing adds a signature block, and the signed APK is not compared.
 
 ## Reporting a non-security bug
 
