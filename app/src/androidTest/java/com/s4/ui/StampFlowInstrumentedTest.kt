@@ -124,7 +124,7 @@ class StampFlowInstrumentedTest {
         composeRule.onNodeWithTag("saveForStamping").performScrollTo().performClick()
         waitForText("Enter your PIN", substring = true)
         enterPinInDialog()
-        waitForText("Your stamping code", substring = true)
+        waitForText("Your Stamping Code", substring = true)
         return savedCodeFromPrefs()
     }
 
@@ -209,7 +209,7 @@ class StampFlowInstrumentedTest {
         waitForText("Split a wallet", substring = true)
 
         composeRule.onNodeWithTag("resumeButton").performScrollTo().performClick()
-        waitForText("Resume a stamped session", substring = true)
+        waitForText("Resume a Stamped Session", substring = true)
         composeRule.onNodeWithTag("resumeCodeInput").performTextReplacement(code)
         composeRule.onNodeWithTag("resumeSubmit").performClick()
         waitForText("Enter your PIN", substring = true)
@@ -226,7 +226,7 @@ class StampFlowInstrumentedTest {
         // only then is the code looked up — so the "not found" error appears
         // after the PIN is verified.
         composeRule.onNodeWithTag("resumeButton").performScrollTo().performClick()
-        waitForText("Resume a stamped session", substring = true)
+        waitForText("Resume a Stamped Session", substring = true)
         composeRule.onNodeWithTag("resumeCodeInput").performTextReplacement("ZZZZZZ")
         composeRule.onNodeWithTag("resumeSubmit").performClick()
         waitForText("Enter your PIN", substring = true)
@@ -253,7 +253,7 @@ class StampFlowInstrumentedTest {
         composeRule.onNodeWithTag("saveForStamping").performScrollTo().performClick()
         waitForText("Enter your PIN", substring = true)
         enterPinInDialog()
-        waitForText("Your stamping code", substring = true)
+        waitForText("Your Stamping Code", substring = true)
         val codes = savedCodesFromPrefs()
         assertTrue("expected two sessions total, was $codes", codes.size == 2)
         val codeB = codes.first { it != codeA }
@@ -267,7 +267,7 @@ class StampFlowInstrumentedTest {
         val code = splitAndSave()
 
         composeRule.onNodeWithTag("doneStamping").performScrollTo().performClick()
-        waitForText("Finish stamping?", substring = true)
+        waitForText("Finish Stamping?", substring = true)
         composeRule.onNodeWithText("Erase").performClick()
         waitForText("Split a wallet", substring = true)
 
@@ -280,7 +280,7 @@ class StampFlowInstrumentedTest {
         val code = splitAndSave()
 
         composeRule.onNodeWithTag("doneStamping").performScrollTo().performClick()
-        waitForText("Finish stamping?", substring = true)
+        waitForText("Finish Stamping?", substring = true)
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.waitForIdle()
 
@@ -303,7 +303,7 @@ class StampFlowInstrumentedTest {
 
         composeRule.onNodeWithText("Open").performClick()
         // #15: a saved session holds every share, so Open asks for the PIN first.
-        waitForText("Confirm your PIN")
+        waitForText("Confirm Your PIN")
         composeRule.onNodeWithText("Share 1").assertDoesNotExist()
         // #14: the dialog is its own window; autofill must not see it either.
         val dialogField = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode().root as ViewRootForTest
@@ -322,7 +322,7 @@ class StampFlowInstrumentedTest {
         composeRule.onNodeWithTag("settingsButton").performScrollTo().performClick()
         waitForText("SAVED STAMPING SESSIONS")
         composeRule.onNodeWithText("Open").performClick()
-        waitForText("Confirm your PIN")
+        waitForText("Confirm Your PIN")
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.waitForIdle()
 
@@ -358,7 +358,7 @@ class StampFlowInstrumentedTest {
         waitForText("SAVED STAMPING SESSIONS")
         composeRule.onNodeWithText("Open").performClick()
 
-        waitForText("Confirm your PIN")
+        waitForText("Confirm Your PIN")
         composeRule.onNodeWithText("Share 1").assertDoesNotExist()
     }
 
@@ -370,7 +370,7 @@ class StampFlowInstrumentedTest {
         removePinRecord()
 
         composeRule.onNodeWithTag("resumeButton").performScrollTo().performClick()
-        waitForText("Resume a stamped session", substring = true)
+        waitForText("Resume a Stamped Session", substring = true)
         composeRule.onNodeWithTag("resumeCodeInput").performTextReplacement(code)
         composeRule.onNodeWithTag("resumeSubmit").performClick()
 

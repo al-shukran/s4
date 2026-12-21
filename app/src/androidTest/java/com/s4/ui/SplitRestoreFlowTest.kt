@@ -23,7 +23,11 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -324,8 +328,41 @@ class SplitRestoreFlowTest {
     @Test
     fun invalidMnemonic_showsInlineErrorAndDisablesConfirm() {
         composeRule.onNodeWithTag("seedInput").performTextReplacement("one two three")
-        composeRule.onNodeWithText("must have 12, 15, 18, 21, or 24 words", substring = true).assertExists()
+        composeRule.onNodeWithContentDescription("A seed phrase has 12, 15, 18, 21 or 24 words.").assertExists()
         composeRule.onNodeWithTag("confirmButton").assertIsNotEnabled()
+    }
+
+    /** Clear Air D6: words go into the grid one at a time, and Split takes only the grid. */
+    @Test
+    fun seedWords_typedOneAtATime_fillTheGrid() {
+        typeWords(mnemonic24.split(" ").dropLast(1))
+        composeRule.onNodeWithContentDescription("23 words is not a seed phrase length", substring = true).assertExists()
+
+        // The last word, unfinished: Split waits for it to reach the grid.
+        composeRule.onNodeWithTag("seedInput").performTextInput("art")
+        composeRule.onNodeWithTag("confirmButton").assertIsNotEnabled()
+        composeRule.onNodeWithTag("seedInput").performImeAction()
+        composeRule.onNodeWithContentDescription("24 words is a seed phrase length", substring = true).assertExists()
+        composeRule.onAllNodesWithTag("seedInput").assertCountEquals(0)
+        composeRule.onNodeWithTag("confirmButton").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun seedWords_badChecksum_keepsSplitOff() {
+        typeWords(List(24) { "abandon" })
+        composeRule.onNodeWithContentDescription("Checksum does not match", substring = true).assertExists()
+        composeRule.onNodeWithTag("confirmButton").assertIsNotEnabled()
+    }
+
+    @Test
+    fun seedWords_unknownWord_isFixedInPlace() {
+        composeRule.onNodeWithTag("seedInput").performTextInput("abandon jelous abandon ")
+        composeRule.onNodeWithContentDescription("Word 2 is not in the BIP-39 wordlist.").assertExists()
+        composeRule.onNodeWithTag("fixWord").performClick()
+        composeRule.onNodeWithContentDescription("Editing word 2", substring = true).assertExists()
+        composeRule.onNodeWithTag("seedInput").performTextReplacement("abandon ")
+        composeRule.onNodeWithContentDescription("A seed phrase has 12, 15, 18, 21 or 24 words.").assertExists()
+        composeRule.onAllNodesWithTag("fixWord").assertCountEquals(0)
     }
 
     @Test
@@ -378,6 +415,12 @@ class SplitRestoreFlowTest {
     }
 
     // --- helpers ---
+
+    /** Types each word and a space into the Word field, as a keyboard does. */
+    private fun typeWords(words: List<String>) {
+        words.forEach { composeRule.onNodeWithTag("seedInput").performTextInput("$it ") }
+        composeRule.onNodeWithTag("confirmButton").assertIsNotEnabled()
+    }
 
     /** Drives the split UI and leaves the 33-word share phrases on the clipboard. */
     private fun splitToClipboard(threshold: Int) {

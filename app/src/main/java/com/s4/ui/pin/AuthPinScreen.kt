@@ -41,18 +41,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.s4.R
 import com.s4.data.crypto.PinManager
 import com.s4.data.repository.PinLockoutPolicy
 import com.s4.data.repository.PinRepository
 import com.s4.ui.ErrorBanner
+import com.s4.ui.ScreenHeader
 import com.s4.ui.components.ClearAirField
 import com.s4.ui.components.LockEmblem
 import com.s4.ui.secretInputSemantics
@@ -109,35 +108,21 @@ fun AuthPinScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 24.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            LockEmblem(Icons.Outlined.Lock, Modifier.align(Alignment.CenterHorizontally))
+            LockEmblem(Icons.Outlined.Lock)
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = if (inSetupMode) "Create PIN" else "Enter PIN",
-                    style = S4Type.display,
-                    color = S4Theme.colors.ink,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = if (inSetupMode) {
-                        "Set a 6-digit PIN to protect seed material. It is required every time the app opens."
-                    } else {
-                        "Unlock S4 with your PIN."
-                    },
-                    style = S4Type.body,
-                    color = S4Theme.colors.ink2,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            ScreenHeader(
+                title = if (inSetupMode) "Create PIN" else "Enter PIN",
+                subtitle = if (inSetupMode) {
+                    "Set a 6-digit PIN to protect seed material. It is required every time the app opens."
+                } else {
+                    "Unlock S4 with your PIN."
+                },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            )
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -151,7 +136,7 @@ fun AuthPinScreen(
                         pinText = sanitizePinInput(input)
                         errorMessage = ""
                     },
-                    label = if (inSetupMode) "New PIN (6 digits)" else "Enter PIN",
+                    label = if (inSetupMode) "New PIN (6 Digits)" else "Enter PIN",
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,

@@ -17,7 +17,9 @@
 package com.s4.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.s4.R
 import com.s4.data.repository.PinRepository
@@ -49,7 +55,9 @@ import com.s4.ui.components.ActionTone
 import com.s4.ui.components.ClearAirDialog
 import com.s4.ui.components.FingerprintLine
 import com.s4.ui.components.S4HeaderBar
+import com.s4.ui.components.ShareWords
 import com.s4.ui.components.TextAction
+import com.s4.ui.components.identifierWordCount
 import com.s4.ui.pin.PinVerifyDialog
 import com.s4.ui.theme.S4Theme
 import com.s4.ui.theme.S4Type
@@ -161,9 +169,10 @@ fun SplitResultScreen(
             }
 
             // Share cards
+            val identifierCount = remember(sess.shares) { identifierWordCount(sess.shares) }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 sess.shares.forEachIndexed { index, mnemonic ->
-                    ShareCard(index = index + 1, mnemonic = mnemonic)
+                    ShareCard(index = index + 1, mnemonic = mnemonic, identifierCount = identifierCount)
                 }
             }
         }
@@ -276,41 +285,42 @@ fun SplitResultScreen(
 // ShareCard
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** A single share card: numbered badge on the left, mnemonic words on the right. */
+/** A single share: its number and name, then its words as a numbered grid. */
 @Composable
-private fun ShareCard(index: Int, mnemonic: String) {
+private fun ShareCard(index: Int, mnemonic: String, identifierCount: Int) {
     // Each share is revealed to accessibility services on its own (#26).
     var revealed by remember(mnemonic) { mutableStateOf(false) }
     val label = stringResource(R.string.share_label_format, index)
-    SectionCard(edge = BorderStroke(1.5.dp, S4Theme.colors.edge)) {
+    val words = remember(mnemonic) { mnemonic.split(' ') }
+    SectionCard(edge = BorderStroke(1.5.dp, S4Theme.colors.edge), spacing = 4.dp) {
         Row(
-            modifier              = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment     = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            ShareIndexBadge(index = index)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Box(
+                Modifier.size(32.dp).background(S4Theme.colors.raised, CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text  = label,
-                    style = S4Type.rowTitle,
-                    color = S4Theme.colors.ink,
-                )
-                Text(
-                    text  = mnemonic,
-                    style = S4Type.data,
-                    color = S4Theme.colors.ink,
-                    modifier = Modifier
-                        .testTag("share_$index")
-                        .secretSemantics(
-                            revealed    = revealed,
-                            description = stringResource(R.string.secret_hidden_format, label),
-                            onReveal    = { revealed = true },
-                        ),
-                )
+                // The name beside it already says the number.
+                Text("$index", style = S4Type.value, color = S4Theme.colors.ink, modifier = Modifier.clearAndSetSemantics {})
             }
+            Text(text = label, style = S4Type.rowTitle, color = S4Theme.colors.ink)
         }
+        ShareWords(
+            words = words,
+            identifierCount = identifierCount,
+            modifier = Modifier
+                .testTag("share_$index")
+                .secretSemantics(
+                    revealed    = revealed,
+                    description = stringResource(R.string.secret_hidden_format, label),
+                    onReveal    = { revealed = true },
+                )
+                // Revealed, the grid is read as the share's own line of words.
+                .then(
+                    if (revealed) Modifier.clearAndSetSemantics { text = AnnotatedString(mnemonic) }
+                    else Modifier,
+                ),
+        )
     }
 }
