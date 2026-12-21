@@ -158,7 +158,10 @@ fun RestoreScreen(
                 var wordsRevealed by remember(res) { mutableStateOf(false) }
                 val recoveredLabel = stringResource(R.string.recovered_eyebrow)
                 SectionCard(eyebrow = recoveredLabel, spacing = 0.dp) {
-                    Column(
+                    // The numbered grid picks its column count so an 8-letter word always fits unbroken.
+                    ShareWords(
+                        words = res.words,
+                        identifierCount = 0,
                         modifier = Modifier
                             .testTag("recoveredWords")
                             .secretSemantics(
@@ -172,22 +175,7 @@ fun RestoreScreen(
                                     this[SemanticsProperties.Text] = listOf(AnnotatedString(res.words.joinToString(" ")))
                                 },
                             ),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        res.words.chunked(6).forEach { line ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                line.forEach { word ->
-                                    Text(
-                                        text  = word,
-                                        style = S4Type.data,
-                                        color = S4Theme.colors.ink,
-                                        maxLines = 1,
-                                        modifier = Modifier.weight(1f).clearAndSetSemantics {},
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    )
                     Spacer(Modifier.height(12.dp))
                     FingerprintLine(
                         if (res.passphraseUsed) fingerprintWithPassphrasePrefix else fingerprintPrefix,
