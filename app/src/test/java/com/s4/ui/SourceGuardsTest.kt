@@ -210,4 +210,35 @@ class SourceGuardsTest {
             .toList()
         assertTrue("Call ShieldDialogWindow() in the dialogs of: $offenders", offenders.isEmpty())
     }
+
+    /**
+     * A seed or share word is never drawn in a cell that cuts it off: the
+     * recovered seed once set 14 sp words in six equal columns with
+     * maxLines = 1, which clipped 8-letter words on narrow screens. Word
+     * grids use ShareWords, whose column count fits an 8-letter word.
+     */
+    @Test
+    fun secretWordsAreNeverClippedToOneLine() {
+        val offenders = mutableListOf<String>()
+        mainSources.walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            val text = file.readText()
+            Regex("""\bText\(""").findAll(text).forEach { match ->
+                var depth = 0
+                var end = match.range.last
+                while (end < text.length) {
+                    when (text[end]) { '(' -> depth++; ')' -> depth-- }
+                    if (depth == 0) break
+                    end++
+                }
+                val call = text.substring(match.range.first, minOf(end + 1, text.length))
+                val wordStyle = call.contains("S4Type.word") || call.contains("S4Type.data")
+                if (wordStyle && Regex("""maxLines\s*=\s*1\b""").containsMatchIn(call)) {
+                    offenders += "${file.name}:${text.substring(0, match.range.first).count { it == '\n' } + 1}"
+                }
+            }
+        }
+        assertTrue("Word text must not be clipped to one line:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+        val restore = File(mainSources, "com/s4/ui/RestoreScreen.kt").readText()
+        assertTrue(Regex("""ShareWords\(\s*words = res\.words""").containsMatchIn(restore))
+    }
 }

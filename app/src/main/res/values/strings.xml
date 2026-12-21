@@ -68,9 +68,17 @@
 
     <!-- Restore screen -->
     <string name="restore_title">Restore a Wallet</string>
-    <string name="restore_subtitle">Paste your seed shares (one SLIP-39 share per line) to reconstruct the original seed phrase.</string>
+    <string name="restore_subtitle">Enter your SLIP-39 shares one at a time, or paste them all, to reconstruct the original seed phrase.</string>
+    <string name="restore_share_words_format">Share %1$d · %2$d words</string>
+    <string name="restore_hint_first_share">Type each word, then a space. You can also paste one or more whole shares.</string>
+    <string name="restore_hint_next_share">Enough shares? Tap Restore wallet. Otherwise type or paste the next share.</string>
+    <string name="restore_next_share">Next share</string>
+    <string name="restore_edit">Edit</string>
+    <string name="restore_remove">Remove</string>
+    <string name="restore_remove_title">Remove Share %1$d?</string>
+    <string name="restore_remove_text">The share is removed from this restore. Its words are not kept.</string>
+    <string name="restore_remove_confirm">Remove share</string>
     <string name="shares_label">Seed shares, one per line</string>
-    <string name="shares_placeholder">academic acid acne …\nafterlife again agency …</string>
     <string name="recovered_eyebrow">Recovered seed phrase</string>
     <string name="fingerprint_verify">This fingerprint is derived from your seed — confirm it matches the one noted at split time.</string>
     <string name="fingerprint_verify_passphrase">This fingerprint is derived from your seed + passphrase — confirm it matches the one noted at split time.</string>
@@ -135,11 +143,6 @@
     <plurals name="seed_word_count">
         <item quantity="one">%d word</item>
         <item quantity="other">%d words</item>
-    </plurals>
-    <plurals name="shares_typed">
-        <item quantity="one">%d word typed — SLIP-39 shares are 20–33 words each</item>
-        <item quantity="other">%d words typed — SLIP-39 shares are 20–33 words each</item>
-    </plurals>
-    <!-- What a screen reader says for a field in error, as a Material text field does -->
+    </plurals>    <!-- What a screen reader says for a field in error, as a Material text field does -->
     <string name="field_error_announcement">Invalid input</string>
 </resources>

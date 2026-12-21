@@ -193,6 +193,11 @@ class ScreenshotCaptureTest {
         park("restore-result")
 
         // 8. Restore failure: only 2 shares, threshold 3 → error banner.
+        // Start from an empty Restore screen: step 7's shares are still folded
+        // there, and pasted text would be merged with them.
+        composeRule.onNodeWithTag("tabSplit").performClick()
+        composeRule.onNodeWithTag("tabRestore").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("sharesInput").performScrollTo().performTextReplacement(shares.take(2).joinToString("\n"))
         composeRule.onNodeWithTag("restoreButton").performScrollTo().performClick()
         waitForText("Not enough shares")
