@@ -28,7 +28,7 @@ internal data class RestoreShares(
     val draft: String = "",
 ) {
     /** Share text for the decoder: every folded share, then the share being typed. */
-    val text: String get() = (folded + listOf(active + tokens(draft)))
+    val text: String get() = (folded + listOf(active + splitWords(draft)))
         .filter { it.isNotEmpty() }
         .joinToString("\n") { it.joinToString(" ") }
 
@@ -42,13 +42,13 @@ internal data class RestoreShares(
         var pending = active
         var shares = folded
         for (line in lines.dropLast(1)) {
-            val words = pending + tokens(line)
+            val words = pending + splitWords(line)
             if (words.isNotEmpty()) shares = shares + listOf(words)
             pending = emptyList()
         }
         val last = lines.last()
         val done = last.isEmpty() || last.last().isWhitespace()
-        val words = tokens(last)
+        val words = splitWords(last)
         return copy(
             folded = shares,
             active = pending + if (done) words else words.dropLast(1),
@@ -58,7 +58,7 @@ internal data class RestoreShares(
 
     /** Ends the share being typed, if it has any words. */
     fun next(): RestoreShares {
-        val words = active + tokens(draft)
+        val words = active + splitWords(draft)
         return if (words.isEmpty()) this else copy(folded = folded + listOf(words), active = emptyList(), draft = "")
     }
 
@@ -69,9 +69,4 @@ internal data class RestoreShares(
     }
 
     fun remove(index: Int): RestoreShares = copy(folded = folded.filterIndexed { i, _ -> i != index })
-
-    private companion object {
-        val WHITESPACE = Regex("\\s+")
-        fun tokens(text: String): List<String> = text.trim().split(WHITESPACE).filter { it.isNotEmpty() }
-    }
 }

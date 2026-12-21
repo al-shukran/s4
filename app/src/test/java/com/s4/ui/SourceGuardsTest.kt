@@ -51,6 +51,18 @@ class SourceGuardsTest {
     }
 
     /**
+     * S4 #62: seed and share words are split only by splitWords, so no entry
+     * path splits on ASCII whitespace alone and joins words a Unicode space separates.
+     */
+    @Test
+    fun wordsAreSplitOnlyBySplitWords() {
+        val offenders = mainSources.walkTopDown().filter { it.extension == "kt" }
+            .flatMap { file -> file.readLines().mapIndexedNotNull { i, l -> if (l.contains("\\s")) "${file.name}:${i + 1}" else null } }
+            .toList()
+        assertTrue("Split words with splitWords, not a \\s regex:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
+    /**
      * Every PIN field keeps input through sanitizePinInput, so setup, change
      * and unlock accept the same characters (a PIN that one field accepts and
      * another strips can never be entered again).

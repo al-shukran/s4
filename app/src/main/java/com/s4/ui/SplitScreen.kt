@@ -675,7 +675,7 @@ private fun validateSecretInput(mode: SecretInputMode, mnemonic: String, entropy
     try {
         when (mode) {
             SecretInputMode.MNEMONIC -> {
-                val words = mnemonic.trim().split(WHITESPACE).filter { it.isNotEmpty() }
+                val words = splitWords(mnemonic)
                 Bip39.mnemonicToEntropy(words)
             }
             SecretInputMode.ENTROPY_HEX -> {
@@ -693,7 +693,7 @@ private fun validateSecretInput(mode: SecretInputMode, mnemonic: String, entropy
 private fun decodeWords(mode: SecretInputMode, mnemonic: String, entropyHex: String): List<String> =
     when (mode) {
         SecretInputMode.MNEMONIC ->
-            Bip39.mnemonicToEntropy(mnemonic.trim().split(WHITESPACE).filter { it.isNotEmpty() }).let {
+            Bip39.mnemonicToEntropy(splitWords(mnemonic)).let {
                 Bip39.entropyToMnemonic(it)
             }
         SecretInputMode.ENTROPY_HEX -> Bip39.entropyToMnemonic(ShareCodec.fromHex(entropyHex))
@@ -710,5 +710,3 @@ private fun computeFingerprint(
 } catch (e: IllegalArgumentException) {
     null
 }
-
-private val WHITESPACE = Regex("\\s+")

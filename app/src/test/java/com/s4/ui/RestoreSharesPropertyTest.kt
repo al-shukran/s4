@@ -18,7 +18,6 @@ package com.s4.ui
 
 import com.s4.crypto.Slip39Wordlist
 import org.junit.Assert.assertEquals
-import org.junit.Ignore
 import org.junit.Test
 import java.util.Random
 
@@ -52,8 +51,7 @@ class RestoreSharesPropertyTest {
         }
     }
 
-    /** Reproduces S4 #62: a non-breaking space between two words stays inside one token. */
-    @Ignore("S4 #62: tokens split on ASCII whitespace only")
+    /** S4 #62: a non-breaking space between two words separates them. */
     @Test
     fun nonBreakingSpace_separatesWords() {
         val nbsp = Char(160)
