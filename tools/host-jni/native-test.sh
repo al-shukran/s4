@@ -32,6 +32,18 @@ clang -O1 -g -std=c99 "${SAN[@]}" \
 
 ASAN_OPTIONS=detect_stack_use_after_return=0:strict_string_checks=1 "$OUT_DIR/slip39_bounds_test" "${@:2}"
 
+# Adversarial and fuzz tests of the untrusted-input parsers (full run only).
+if [[ $# -eq 1 ]]; then
+    clang -O1 -g -std=c99 "${SAN[@]}" \
+        -I"$CPP" -I"$CPP/bc-slip39" -I"$CPP/bc-crypto-base" \
+        "$REPO_ROOT/app/src/test/cpp/slip39_fuzz_test.c" \
+        "$CPP"/bc-slip39/{encoding,encrypt,mnemonics,rs1024,util}.c \
+        "$CPP"/bc-shamir/{shamir,hazmat,interpolate}.c \
+        "$CPP"/bc-crypto-base/{sha2,hmac,memzero,pbkdf2}.c \
+        -lpthread -o "$OUT_DIR/slip39_fuzz_test"
+    ASAN_OPTIONS=detect_stack_use_after_return=0:strict_string_checks=1 "$OUT_DIR/slip39_fuzz_test"
+fi
+
 # The JNI layer against a faked JNIEnv (skipped when one test is named).
 if [[ $# -gt 1 ]]; then exit 0; fi
 

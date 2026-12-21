@@ -23,14 +23,14 @@
     <string name="cancel">Cancel</string>
 
     <!-- Passphrase field -->
-    <string name="passphrase_label">Passphrase (optional)</string>
+    <string name="passphrase_label">Passphrase (Optional)</string>
     <string name="passphrase_placeholder">BIP-39 passphrase, if your wallet uses one</string>
     <string name="passphrase_supporting">Never stored or split — preserve it separately.</string>
 
     <!-- Split screen -->
     <string name="split_title">Split a wallet</string>
     <string name="split_subtitle">Turn your seed phrase into N shares. Any T of them restore the wallet — nothing leaves this device.</string>
-    <string name="entropy_label">Entropy (hex)</string>
+    <string name="entropy_label">Entropy (Hex)</string>
     <string name="entropy_placeholder">32 to 64 hex characters, even length</string>
     <string name="entropy_supporting">16–32 bytes of entropy.</string>
     <string name="use_entropy_hex">Use entropy hex instead</string>
@@ -57,7 +57,7 @@
     <string name="passphrase_details">Passphrase details</string>
     <string name="passphrase_fp_note">Note this fingerprint — restore must reproduce it. It is computed only from your seed + passphrase.</string>
     <string name="passphrase_not_sharded">The passphrase is NOT stored in the shares — preserve it separately.</string>
-    <string name="passphrase_location_label">Where are you keeping the passphrase?</string>
+    <string name="passphrase_location_label">Where Are You Keeping the Passphrase?</string>
     <string name="passphrase_location_placeholder">Optional — filled into your Recovery Guide</string>
     <string name="config_eyebrow">Configuration</string>
     <string name="total_shares">Total shares</string>
@@ -67,7 +67,7 @@
     <string name="splitting">Splitting…</string>
 
     <!-- Restore screen -->
-    <string name="restore_title">Restore a wallet</string>
+    <string name="restore_title">Restore a Wallet</string>
     <string name="restore_subtitle">Enter your SLIP-39 shares one at a time, or paste them all, to reconstruct the original seed phrase.</string>
     <string name="restore_share_words_format">Share %1$d · %2$d words</string>
     <string name="restore_hint_first_share">Type each word, then a space. You can also paste one or more whole shares.</string>
@@ -75,7 +75,7 @@
     <string name="restore_next_share">Next share</string>
     <string name="restore_edit">Edit</string>
     <string name="restore_remove">Remove</string>
-    <string name="restore_remove_title">Remove share %1$d?</string>
+    <string name="restore_remove_title">Remove Share %1$d?</string>
     <string name="restore_remove_text">The share is removed from this restore. Its words are not kept.</string>
     <string name="restore_remove_confirm">Remove share</string>
     <string name="shares_label">Seed shares, one per line</string>
@@ -114,27 +114,27 @@
     <string name="save_for_stamping">Save for stamping</string>
     <string name="saving">Saving…</string>
     <string name="saved_session_eyebrow">Stamping session</string>
-    <string name="saved_code_label">Your stamping code</string>
+    <string name="saved_code_label">Your Stamping Code</string>
     <string name="saved_code_hint">Write this code on paper and keep it with your metal plates — you type it back in to resume stamping.</string>
     <string name="saved_expiry_note">Saved sessions are erased from this phone 7 days after saving.</string>
-    <string name="save_pin_title">Confirm your PIN</string>
+    <string name="save_pin_title">Confirm Your PIN</string>
     <string name="save_pin_description">Enter your PIN to save these shares to encrypted storage on this phone.</string>
     <string name="save_failed">Could not save the session. Please try again.</string>
 
     <!-- Stamping sessions: done stamping -->
     <string name="done_stamping">Done stamping</string>
-    <string name="done_stamping_confirm_title">Finish stamping?</string>
+    <string name="done_stamping_confirm_title">Finish Stamping?</string>
     <string name="done_stamping_confirm_message">This erases the saved session %1$s from this phone. The shares will no longer be recoverable in this app — make sure every plate is finished first.</string>
     <string name="erase">Erase</string>
 
     <!-- Stamping sessions: resume -->
     <string name="resume">Resume</string>
-    <string name="resume_dialog_title">Resume a stamped session</string>
-    <string name="resume_code_label">Stamping code</string>
+    <string name="resume_dialog_title">Resume a Stamped Session</string>
+    <string name="resume_code_label">Stamping Code</string>
     <string name="resume_code_placeholder">e.g. X7K2M9</string>
     <string name="resume_submit">Resume</string>
     <string name="resuming">Resuming…</string>
-    <string name="resume_pin_title">Confirm your PIN</string>
+    <string name="resume_pin_title">Confirm Your PIN</string>
     <string name="resume_pin_description">Enter your PIN to unlock this saved session.</string>
     <string name="resume_err_not_found">No saved session matches this code. Check what you wrote down.</string>
     <string name="resume_err_format">Codes are 6 characters (letters and digits, no 0, 1, I, or O).</string>

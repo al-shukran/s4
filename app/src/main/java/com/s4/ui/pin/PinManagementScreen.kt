@@ -117,7 +117,7 @@ fun PinManagementScreen(
                         errorMessage = ""
                         successMessage = ""
                     },
-                    label = "New PIN (6 digits)",
+                    label = "New PIN (6 Digits)",
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,

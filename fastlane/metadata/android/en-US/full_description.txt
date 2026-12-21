@@ -1,0 +1,5 @@
+S4 turns a crypto wallet's BIP-39 seed phrase into SLIP-39 mnemonic shares. Each share is a list of ordinary English words that can be written on paper. Any T of the N shares restores the exact seed.
+
+S4 also prints a plain-language recovery guide. A beneficiary can follow it decades later, with no app and no crypto knowledge.
+
+Everything runs on the phone with no network access. The app is protected by a mandatory 6-digit PIN with a lockout after failed attempts.

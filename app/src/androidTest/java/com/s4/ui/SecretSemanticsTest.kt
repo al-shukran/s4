@@ -218,7 +218,7 @@ class SecretSemanticsTest {
     @Test
     fun passphraseLocationAndPinStayOutOfTheTree() {
         composeRule.onNodeWithTag("passphraseField").performScrollTo().performTextReplacement("p")
-        composeRule.onNodeWithText("keeping the passphrase", substring = true).performScrollTo()
+        composeRule.onNodeWithText("Keeping the Passphrase", substring = true).performScrollTo()
             .performTextReplacement("under the zinnia pot")
         assertAbsent("the passphrase location is exposed", "zinnia")
 
