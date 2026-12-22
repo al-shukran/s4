@@ -57,7 +57,11 @@ internal class PinStore(
 ) {
     companion object {
         private const val KEY_PIN_RECORD = "pin_record"
-        private const val RECORD_VERSION = "v1"
+        // "version:salt:iterations:algorithm:hash". v2 says that a throttle
+        // record in the current form exists; v1 is the form of v0.2.0 and
+        // v0.2.1, and becomes v2 with the first throttle write.
+        private const val RECORD_VERSION = "v2"
+        private const val EARLIER_RECORD_VERSION = "v1"
         private const val RECORD_FIELDS = 5
 
         private const val KEY_PIN_HASH = "pin_hash"
@@ -94,7 +98,7 @@ internal class PinStore(
         val record = buildRecord(pinHash, salt, iterations, algorithm) ?: return false
         synchronized(lockoutLock) {
             val throttle = readThrottle() ?: return false
-            return writeThrottle(throttle, listOf(KEY_PIN_RECORD to record))
+            return writeThrottle(throttle, newPinRecord = record)
         }
     }
 
@@ -231,8 +235,6 @@ internal class PinStore(
     }
 
     private fun readStoredThrottle(): StoredThrottle {
-        // No throttle key yet means no record in the current form was ever
-        // written: a new install, or one from before S4-53-01, read once as is.
         val hasKey = try {
             keys.exists(0) || keys.exists(1)
         } catch (e: Exception) {
@@ -242,18 +244,12 @@ internal class PinStore(
             is ProtectedPrefsStore.ProtectedRead.Value -> read.value
             ProtectedPrefsStore.ProtectedRead.Unavailable -> return StoredThrottle.Unavailable
             ProtectedPrefsStore.ProtectedRead.Invalid -> return StoredThrottle.Invalid
-            // Without a PIN there is nothing to guess; with one, a missing
-            // record is never a legitimate state once a key exists.
-            null -> return when {
-                !isPinSet() -> StoredThrottle.Valid(PinThrottle(0, 0L))
-                !hasKey -> StoredThrottle.Valid(PinThrottle(0, 0L), migrate = true)
-                else -> StoredThrottle.Invalid
-            }
+            // Without a PIN there is nothing to guess.
+            null -> return PinThrottle(0, 0L).let { if (isPinSet()) earlierThrottle(it, hasKey) else StoredThrottle.Valid(it) }
         }
         val parts = value.split(':')
         if (parts.size == 2) {
-            val earlier = parseThrottle(parts[0], parts[1])
-            return if (earlier != null && !hasKey) StoredThrottle.Valid(earlier, migrate = true) else StoredThrottle.Invalid
+            return earlierThrottle(parseThrottle(parts[0], parts[1]) ?: return StoredThrottle.Invalid, hasKey)
         }
         if (parts.size != THROTTLE_FIELDS || parts[0] != THROTTLE_VERSION) return StoredThrottle.Invalid
         val slot = parts[1].toIntOrNull()?.takeIf { it == 0 || it == 1 } ?: return StoredThrottle.Invalid
@@ -268,19 +264,44 @@ internal class PinStore(
     }
 
     /**
-     * Writes [throttle], with [extra] values in the same commit, tagged under a
-     * new key in the slot the stored record does not use; the old slot's key is
-     * deleted only after the commit, so a failed write leaves the stored record
-     * valid. Returns false when nothing was written, also when the stored
-     * record cannot be read now (a locked phone): its slot is then unknown, and
-     * replacing that slot's key would make a valid record read as tampered.
+     * [throttle] as read from a record in the earlier form (or none). It is
+     * accepted, to be converted, only while no throttle key exists and the PIN
+     * itself is stored in an earlier form; otherwise a record in the current
+     * form was written before and must be there.
      */
-    private fun writeThrottle(throttle: PinThrottle, extra: List<Pair<String, String>> = emptyList()): Boolean {
+    private fun earlierThrottle(throttle: PinThrottle, hasKey: Boolean): StoredThrottle {
+        if (hasKey) return StoredThrottle.Invalid
+        val hasRecord = prefs.contains(KEY_PIN_RECORD)
+        val pinKeys = if (hasRecord) listOf(KEY_PIN_RECORD) else listOf(KEY_PIN_HASH, KEY_PIN_SALT)
+        val pin = pinKeys.map { store.readProtected(it) }
+        if (ProtectedPrefsStore.ProtectedRead.Unavailable in pin) return StoredThrottle.Unavailable
+        val earlierPin = pin.all {
+            it is ProtectedPrefsStore.ProtectedRead.Value && (!hasRecord || isEarlierRecord(it.value))
+        }
+        return if (earlierPin) StoredThrottle.Valid(throttle, migrate = true) else StoredThrottle.Invalid
+    }
+
+    /**
+     * Writes [throttle] and, in the same commit, [newPinRecord] or the stored
+     * PIN record in its current version. The throttle is tagged under a new
+     * key in the slot the stored record does not use; the old slot's key is
+     * deleted only after the commit, so a failed write leaves the stored record
+     * valid. Returns false when nothing was written, also when a stored record
+     * cannot be read now (a locked phone): the throttle's slot is then unknown,
+     * and replacing that slot's key would make a valid record read as tampered.
+     */
+    private fun writeThrottle(throttle: PinThrottle, newPinRecord: String? = null): Boolean {
         if (throttle.lockoutUntil > 0L && !clock.persistNow()) return false
         val slot = when (val read = store.readProtected(KEY_PIN_THROTTLE)) {
             ProtectedPrefsStore.ProtectedRead.Unavailable -> return false
             is ProtectedPrefsStore.ProtectedRead.Value -> if (slotOf(read.value) == 0) 1 else 0
             else -> 0
+        }
+        val pinRecord = newPinRecord ?: when (val read = store.readProtected(KEY_PIN_RECORD)) {
+            ProtectedPrefsStore.ProtectedRead.Unavailable -> return false
+            is ProtectedPrefsStore.ProtectedRead.Value ->
+                if (isEarlierRecord(read.value)) RECORD_VERSION + read.value.removePrefix(EARLIER_RECORD_VERSION) else null
+            else -> null
         }
         val tag = try {
             keys.regenerate(slot)
@@ -295,7 +316,7 @@ internal class PinStore(
             throttle.lockoutUntil.toString(),
             Base64.getEncoder().encodeToString(tag),
         ).joinToString(":")
-        if (!store.protectedPutAll(extra + (KEY_PIN_THROTTLE to value))) return false
+        if (!store.protectedPutAll(listOfNotNull(pinRecord?.let { KEY_PIN_RECORD to it }, KEY_PIN_THROTTLE to value))) return false
         runCatching { keys.delete(1 - slot) }
         if (prefs.contains(LEGACY_KEY_PIN_FAILED_ATTEMPTS) || prefs.contains(LEGACY_KEY_PIN_LOCKOUT_UNTIL)) {
             store.removeProtected(LEGACY_KEY_PIN_FAILED_ATTEMPTS, LEGACY_KEY_PIN_LOCKOUT_UNTIL)
@@ -329,9 +350,11 @@ internal class PinStore(
         ).joinToString(":")
     }
 
+    private fun isEarlierRecord(record: String): Boolean = record.startsWith("$EARLIER_RECORD_VERSION:")
+
     private fun parseRecord(record: String): PinData? {
         val parts = record.split(':')
-        if (parts.size != RECORD_FIELDS || parts[0] != RECORD_VERSION) return null
+        if (parts.size != RECORD_FIELDS || (parts[0] != RECORD_VERSION && parts[0] != EARLIER_RECORD_VERSION)) return null
         val salt = runCatching { Base64.getDecoder().decode(parts[1]) }.getOrNull() ?: return null
         val iterations = parts[2].toIntOrNull() ?: return null
         val algorithm = runCatching {

@@ -213,9 +213,12 @@ class PinThrottleFreshnessTest {
         assertEquals(AuthPinSubmitDecision.IncorrectPin, submitPinAttempt(repo(), wrong, "000000").decision)
     }
 
-    /** An install from before S4-53-01: the PIN record, [throttle] in the old form or none, no throttle key. */
+    private fun pinRecord() = ProtectedPrefsStore(prefs, crypto).readProtectedValueOrNull("pin_record")!!
+
+    /** An install of v0.2.1 or earlier: a v1 PIN record, [throttle] in the old form or none, no throttle key. */
     private fun oldInstall(throttle: String?): PinRepository {
         prefs.edit().remove("pin_throttle").commit()
+        ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_record", "v1:" + pinRecord().substringAfter(':'))
         if (throttle != null) ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_throttle", throttle)
         keys = JvmThrottleKeys()
         return repo()
@@ -249,6 +252,65 @@ class PinThrottleFreshnessTest {
         failUntil(repo(), 20)
         ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_throttle", "0:0")
 
+        assertLongestLockout(repo())
+    }
+
+    // --- the PIN record says whether a current throttle record must exist ---
+
+    @Test
+    fun `a v2 PIN record without a throttle record or key locks for the longest time`() {
+        failUntil(repo(), 8)
+        prefs.edit().remove("pin_throttle").commit()
+        keys = JvmThrottleKeys()
+
+        assertLongestLockout(repo())
+        assertTrue(ProtectedPrefsStore.consumeProcessTamperFlag())
+    }
+
+    @Test
+    fun `a v2 PIN record with a two-field throttle record and no key locks for the longest time`() {
+        oldInstall("3:0").getPinFailedAttempts()
+        ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_throttle", "3:0")
+        keys = JvmThrottleKeys()
+
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `an old install is converted once and its PIN still verifies`() {
+        assertEquals(3, oldInstall("3:0").getPinFailedAttempts())
+        assertTrue("the PIN record is v2", pinRecord().startsWith("v2:"))
+        assertEquals(3, repo().getPinFailedAttempts())
+        assertFalse(ProtectedPrefsStore.consumeProcessTamperFlag())
+        assertEquals(AuthPinSubmitDecision.Unlock, submitPinAttempt(repo(), right, "135790").decision)
+
+        prefs.edit().remove("pin_throttle").commit()
+        keys = JvmThrottleKeys()
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `an old install whose PIN record cannot be read now is locked and nothing is written`() {
+        oldInstall(null)
+        val before = prefs.all.toMap()
+        phoneLocked = true
+
+        assertLongestLockout(repo())
+        assertEquals(before, prefs.all.toMap())
+        assertFalse(keys.exists(0) || keys.exists(1))
+
+        phoneLocked = false
+        assertOpen(repo())
+    }
+
+    @Test
+    fun `an unreadable PIN is not an old install`() {
+        oldInstall(null)
+        prefs.edit().putString("pin_record", "enc:AAAA:BBBB:CCCC").commit()
+        assertLongestLockout(repo())
+
+        prefs.edit().remove("pin_record").remove("pin_throttle").putString("pin_hash", "x").putString("pin_salt", "x").commit()
+        keys = JvmThrottleKeys()
         assertLongestLockout(repo())
     }
 

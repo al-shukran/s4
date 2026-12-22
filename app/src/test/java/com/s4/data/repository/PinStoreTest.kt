@@ -127,6 +127,13 @@ class PinStoreTest {
     }
 
     @Test
+    fun `savePin writes a v2 record`() {
+        pinStore.savePin(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), 1000, PinManager.DEFAULT_ALGORITHM)
+
+        assertTrue(store.readProtectedValueOrNull("pin_record")!!.startsWith("v2:"))
+    }
+
+    @Test
     fun `getPinData returns null when no pin is configured`() {
         assertNull(pinStore.getPinData())
     }
@@ -339,7 +346,7 @@ class PinStoreTest {
     fun `getPinData returns null for an unknown record version`() {
         // A record written by a newer app version is not readable by this one,
         // but it decrypted cleanly, so it is not tampering.
-        store.protectedPutString("pin_record", "v2:QUJD:1000:QUJD:QUJD")
+        store.protectedPutString("pin_record", "v3:QUJD:1000:QUJD:QUJD")
 
         assertNull(pinStore.getPinData())
         assertFalse("an unsupported version is not tampering", store.consumeTamperFlag())
