@@ -1,3 +1,5 @@
+<img src="art/readme/banner.png" alt="S4 banner: air-gapped seed backup as SLIP-39 shares" width="100%">
+
 # S4 — Air-gapped seed backup (Android)
 
 S4 (Shamir's Secret Sharing Scheme) is the backup half of a personal, fully offline cold-storage setup. It turns a crypto wallet's **BIP-39 seed phrase** into **SLIP-39 mnemonic shares** — real English words you can write on paper, never hex — restores the exact seed from any T of N shares, and prints a plain-language **Recovery Guide** a beneficiary can follow decades later with no app and no crypto knowledge. Everything runs on the phone with no network access.
@@ -6,57 +8,23 @@ This tool is built for one specific deployment: a dedicated, air-gapped Motorola
 
 Status: **implemented and verified.** 190+ JVM unit tests (including 60+ PIN/lockout/monotonic-clock/PinStore/PinGate and 40+ stamping-session codec/store/generator tests) and 40+ instrumented tests pass against the real native crypto, and lint is clean. The non-technical user manual lives in `about.md`.
 
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="art/readme/1-seed-dark.png"><img src="art/readme/1-seed-light.png" width="260" alt="Step 1, seed phrase in: the Split a wallet screen holding a 24-word sample seed phrase"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="art/readme/2-shares-dark.png"><img src="art/readme/2-shares-light.png" width="260" alt="Step 2, shares out: six shares of 33 words each, any 3 of which restore the wallet"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="art/readme/3-guide-dark.png"><img src="art/readme/3-guide-light.png" width="260" alt="Step 3, Recovery Guide: plain-language instructions to copy by hand next to the shares"></picture>
+</p>
+
+<p align="center">A seed phrase goes in. Word shares come out, to write on paper. The Recovery Guide tells a beneficiary how to use them. The words shown are sample test data.</p>
+
 ## Screenshots
 
 The split screen: enter a seed phrase (or raw entropy), add an optional BIP-39 passphrase, and pick how many shares to create. The fingerprint preview lets you confirm the passphrase before anything is split.
 
-**Split screen**
+**PIN gate** — mandatory 6-digit, PBKDF2-HMAC-SHA256 120k + exponential 30s→24h lockout — setup, unlock, and Settings → Change PIN.
 
-| Light | Dark |
-|-------|------|
-| <img src="art/screens/screen-light.png" alt="S4 split screen — light theme" width="280" style="border: 1px solid #aaaaaa; border-radius: 8px;" /> | <img src="art/screens/screen-dark.png" alt="S4 split screen — dark theme" width="280" style="border: 1px solid #aaaaaa; border-radius: 8px;" /> |
+**Metal stamping** — the save PIN prompt, the saved code card on the results page, the "Done stamping" confirmation, the Resume dialog, and Settings → Saved stamping sessions.
 
-**PIN gate** — mandatory 6-digit, PBKDF2-HMAC-SHA256 120k + exponential 30s→24h lockout — setup, unlock, and Settings → Change PIN:
-
-Light:
-
-<p>
-  <img src="art/screens/guide/pin-setup-light.png" alt="PIN setup — light" width="250" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/pin-unlock-light.png" alt="PIN unlock — light" width="250" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/settings-light.png" alt="Settings — light" width="250" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-</p>
-
-Dark:
-
-<p>
-  <img src="art/screens/guide/pin-setup-dark.png" alt="PIN setup — dark" width="250" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/pin-unlock-dark.png" alt="PIN unlock — dark" width="250" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/settings-dark.png" alt="Settings — dark" width="250" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-</p>
-
-**Metal stamping** — the save PIN prompt, the saved code card on the results page, the "Done stamping" confirmation, the Resume dialog, and Settings → Saved stamping sessions:
-
-Light:
-
-<p>
-  <img src="art/screens/guide/save-pin-light.png" alt="Save PIN — light" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/results-saved-light.png" alt="Saved code card — light" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/done-stamping-light.png" alt="Done stamping — light" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/resume-light.png" alt="Resume — light" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/settings-sessions-light.png" alt="Saved sessions — light" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-</p>
-
-Dark:
-
-<p>
-  <img src="art/screens/guide/save-pin-dark.png" alt="Save PIN — dark" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/results-saved-dark.png" alt="Saved code card — dark" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/done-stamping-dark.png" alt="Done stamping — dark" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/resume-dark.png" alt="Resume — dark" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-  <img src="art/screens/guide/settings-sessions-dark.png" alt="Saved sessions — dark" width="180" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
-</p>
-
-Regenerate them with `make screens` and `make screens-dark` (the app's FLAG_SECURE blocks `adb screencap`, so these use the emulator's own screenshot instead). A step-by-step, picture-by-picture walkthrough of every screen lives in `user-guide.md`.
+Regenerate the screenshots with `make screens` and `make screens-dark` (the app's FLAG_SECURE blocks `adb screencap`, so these use the emulator's own screenshot instead). A step-by-step, picture-by-picture walkthrough of every screen lives in `user-guide.md`.
 
 ## The setup
 
