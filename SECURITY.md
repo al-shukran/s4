@@ -24,7 +24,7 @@ Out of scope are third-party dependencies and the operating system; report those
 
 ## Design limits of the PIN lockout
 
-The lockout count and deadline are stored in the app's private files, protected by Android Keystore keys. Every write moves the record to a new Keystore key, so a record that is deleted, edited, or replaced by an earlier copy is detected, and the app then locks for the longest lockout (24 hours). Setup and a correct PIN write a cleared record; they never remove it. The first start after updating from v0.2.1 or earlier converts the existing record once and keeps its count.
+The lockout count and deadline are stored in the app's private files, protected by Android Keystore keys. Every write moves the record to a new Keystore key, so a record that is deleted, edited, or replaced by an earlier copy is detected, and the app then locks for the longest lockout (24 hours). The record also holds digests of the PIN record and of the stored clock value it was written with; when either does not match what is stored, the longest lockout applies too. Setup and a correct PIN write a cleared record; they never remove it. The first start after updating from v0.2.1 or earlier converts the existing record once and keeps its count.
 
 This holds against someone who can read and write the app's files (for example with root) without using the app's Keystore keys. It does not hold against someone who can run code as the app on an unlocked phone, or who can edit or restore the Android Keystore database. Such a person can use the app's PIN key directly and test PINs outside the app, so the app's lockout is not the barrier there; the phone's lock screen is. Android gives apps no rollback-protected counter, so this limit remains.
 

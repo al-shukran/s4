@@ -213,9 +213,12 @@ class PinThrottleFreshnessTest {
         assertEquals(AuthPinSubmitDecision.IncorrectPin, submitPinAttempt(repo(), wrong, "000000").decision)
     }
 
-    /** An install from before S4-53-01: the PIN record, [throttle] in the old form or none, no throttle key. */
+    private fun pinRecord() = ProtectedPrefsStore(prefs, crypto).readProtectedValueOrNull("pin_record")!!
+
+    /** An install of v0.2.1 or earlier: a v1 PIN record, [throttle] in the old form or none, no throttle key. */
     private fun oldInstall(throttle: String?): PinRepository {
         prefs.edit().remove("pin_throttle").commit()
+        ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_record", "v1:" + pinRecord().substringAfter(':'))
         if (throttle != null) ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_throttle", throttle)
         keys = JvmThrottleKeys()
         return repo()
@@ -250,6 +253,130 @@ class PinThrottleFreshnessTest {
         ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_throttle", "0:0")
 
         assertLongestLockout(repo())
+    }
+
+    // --- the PIN record says whether a current throttle record must exist ---
+
+    @Test
+    fun `a v2 PIN record without a throttle record or key locks for the longest time`() {
+        failUntil(repo(), 8)
+        prefs.edit().remove("pin_throttle").commit()
+        keys = JvmThrottleKeys()
+
+        assertLongestLockout(repo())
+        assertTrue(ProtectedPrefsStore.consumeProcessTamperFlag())
+    }
+
+    @Test
+    fun `a v2 PIN record with a two-field throttle record and no key locks for the longest time`() {
+        oldInstall("3:0").getPinFailedAttempts()
+        ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_throttle", "3:0")
+        keys = JvmThrottleKeys()
+
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `an old install is converted once and its PIN still verifies`() {
+        assertEquals(3, oldInstall("3:0").getPinFailedAttempts())
+        assertTrue("the PIN record is v2", pinRecord().startsWith("v2:"))
+        assertEquals(3, repo().getPinFailedAttempts())
+        assertFalse(ProtectedPrefsStore.consumeProcessTamperFlag())
+        assertEquals(AuthPinSubmitDecision.Unlock, submitPinAttempt(repo(), right, "135790").decision)
+
+        prefs.edit().remove("pin_throttle").commit()
+        keys = JvmThrottleKeys()
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `an old install whose PIN record cannot be read now is locked and nothing is written`() {
+        oldInstall(null)
+        val before = prefs.all.toMap()
+        phoneLocked = true
+
+        assertLongestLockout(repo())
+        assertEquals(before, prefs.all.toMap())
+        assertFalse(keys.exists(0) || keys.exists(1))
+
+        phoneLocked = false
+        assertOpen(repo())
+    }
+
+    @Test
+    fun `an unreadable PIN is not an old install`() {
+        oldInstall(null)
+        prefs.edit().putString("pin_record", "enc:AAAA:BBBB:CCCC").commit()
+        assertLongestLockout(repo())
+
+        prefs.edit().remove("pin_record").remove("pin_throttle").putString("pin_hash", "x").putString("pin_salt", "x").commit()
+        keys = JvmThrottleKeys()
+        assertLongestLockout(repo())
+    }
+
+    // --- the throttle record belongs to one PIN record and one clock value ---
+
+    @Test
+    fun `a PIN record other than the one the throttle was written with locks for the longest time`() {
+        failUntil(repo(), 8)
+        val first = prefs.getString("pin_record", null)
+        prefs.edit().remove("pin_record").remove("pin_throttle").commit()
+        keys = JvmThrottleKeys()
+        assertTrue(createPin(repo(), PinManager(), "246802") { true })
+        prefs.edit().putString("pin_record", first).commit()
+
+        checks = 0
+        assertEquals(AuthPinSubmitDecision.Locked, submitPinAttempt(repo(), wrong, "000001").decision)
+        assertEquals(0, checks)
+        assertLongestLockout(repo())
+    }
+
+    /** One wrong PIN while the stored clock value is [during]; the value from before is stored again after it. */
+    private fun assertClockValueBound(during: (first: String) -> String?) {
+        val r = repo()
+        failUntil(r, PinLockoutPolicy.MAX_ATTEMPTS)
+        val first = prefs.getString("monotonic_clock", null)!!
+        failUntil(r, 19)
+        val latest = prefs.getString("monotonic_clock", null)
+        elapsed = 500L // reboot
+        val rebooted = repo()
+        elapsed += rebooted.getPinLockoutRemainingMs() + 1
+        assertEquals(0L, rebooted.getPinLockoutRemainingMs())
+
+        prefs.edit().putString("monotonic_clock", during(first)).commit()
+        submitPinAttempt(repo(), wrong, "000001")
+        prefs.edit().putString("monotonic_clock", latest).commit()
+
+        checks = 0
+        assertEquals(AuthPinSubmitDecision.Locked, submitPinAttempt(repo(), wrong, "000002").decision)
+        assertEquals(0, checks)
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `a lockout set without a stored clock value does not end when one is stored`() = assertClockValueBound { null }
+
+    @Test
+    fun `a lockout set at an earlier clock value does not end when a later one is stored`() = assertClockValueBound { it }
+
+    @Test
+    fun `a missing clock value locks for the longest time`() {
+        failUntil(repo(), PinLockoutPolicy.MAX_ATTEMPTS)
+        prefs.edit().remove("monotonic_clock").commit()
+
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `a lockout and the clock value it is measured from are written in one commit`() {
+        val r = repo()
+        failUntil(r, PinLockoutPolicy.MAX_ATTEMPTS - 1)
+        val before = prefs.commits
+
+        submitPinAttempt(r, wrong, "000000")
+
+        assertTrue(r.getPinLockoutRemainingMs() > 0L)
+        assertEquals(1, prefs.commits - before)
     }
 
     @Test
