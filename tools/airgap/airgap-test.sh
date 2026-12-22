@@ -63,8 +63,9 @@ dumpsys() {
   [ -n "${OWNER:-}" ] && printf '  Device Owner: \n    admin=ComponentInfo{%s}\n    package=%s\n' "$OWNER" "${OWNER%%/*}"
   printf '  Enabled Device Admins (User 0, provisioningState: 3):\n    com.rosan.dhizuku/.server.DhizukuDAReceiver:\n'
 }
-# UI: the dump that uiautomator writes; empty = it writes none and exits 0.
-uiautomator() { [ -n "${UI:-}" ] && printf '%s\n' "$UI" > "$DEV/ui.xml"; return 0; }
+# UI: the dump that uiautomator writes, UI_AFTER: the one after a tap;
+# empty = it writes none and exits 0.
+uiautomator() { [ -e "$DEV/taps" ] && UI=${UI_AFTER:-}; [ -n "${UI:-}" ] && printf '%s\n' "$UI" > "$DEV/ui.xml"; return 0; }
 rm() { command rm -f "$DEV/ui.xml"; }
 cat() { command cat "$DEV/ui.xml"; }
 input() { echo "$*" >> "$DEV/taps"; }
@@ -218,6 +219,11 @@ run disabled-other-user
 check disabled-other-user "exit 0" test "$code" -eq 0
 check disabled-other-user "disabled for user 0" grep -qx com.bloat.one "$dev/disabled"
 
+PREPARE='printf "com.bloat.one\ncom.bloat.two" > "$w/packages.txt"; echo com.bloat.two >> "$dev/installed"'
+run list-no-final-newline
+check list-no-final-newline "exit 0" test "$code" -eq 0
+check list-no-final-newline "last entry disabled" grep -qx com.bloat.two "$dev/disabled"
+
 PREPARE='rm "$w/packages.txt"'
 run list-missing
 check list-missing "exit 1" test "$code" -eq 1
@@ -226,9 +232,21 @@ PREPARE=
 
 # Moto G45 control center switch: off only if the switch was read as off.
 node() { echo "<node resource-id=\"com.android.systemui:id/switch_widget\" checkable=\"true\" checked=\"$1\" />"; }
-run panel-on MODEL="moto g45 5G" UI="$(node true)"
+run panel-on MODEL="moto g45 5G" UI="$(node true)" UI_AFTER="$(node false)"
 check panel-on "exit 0" test "$code" -eq 0
 check panel-on "switch tapped" test -s "$dev/taps"
+check panel-on "reported as toggled off" says "toggled OFF"
+
+run panel-stays-on MODEL="moto g45 5G" UI="$(node true)" UI_AFTER="$(node true)"
+check panel-stays-on "switch tapped" test -s "$dev/taps"
+check panel-stays-on "exit 1" test "$code" -eq 1
+check panel-stays-on "failed step named" says "❌ turn off control center lock screen access"
+check panel-stays-on "not reported as toggled off" says_not "toggled OFF"
+
+run panel-unread-after-tap MODEL="moto g45 5G" UI="$(node true)"
+check panel-unread-after-tap "switch tapped" test -s "$dev/taps"
+check panel-unread-after-tap "exit 1" test "$code" -eq 1
+check panel-unread-after-tap "not reported as toggled off" says_not "toggled OFF"
 
 run panel-off MODEL="moto g45 5G" UI="$(node false)"
 check panel-off "exit 0" test "$code" -eq 0

@@ -68,6 +68,20 @@ installed_matches_pin() { # installed_matches_pin <pkg> <sha256>
     [ "$(shasum -a 256 "$copy" | awk '{print $1}')" = "$2" ]
 }
 
+# Prints "on", "off" or "unknown" for the switch on the open settings screen.
+# Only trust the dump if it was written just now. uiautomator can exit 0
+# without writing a file, so remove the old /sdcard/ui.xml first.
+read_panel_switch() {
+    local xml
+    if adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 \
+       && adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 \
+       && xml=$(adb shell cat /sdcard/ui.xml 2>/dev/null); then
+        if grep -q 'id/switch_widget[^>]*checked="true"' <<<"$xml"; then echo on; return; fi
+        if grep -q 'id/switch_widget[^>]*checked="false"' <<<"$xml"; then echo off; return; fi
+    fi
+    echo unknown
+}
+
 # ---------------------------------------------------------
 # 1. PRE-FLIGHT CHECKS
 # ---------------------------------------------------------
@@ -267,7 +281,8 @@ process_pkg_list() {
         return 0
     fi
 
-    while IFS= read -r raw_pkg; do
+    # The second test keeps a last line that has no final newline.
+    while IFS= read -r raw_pkg || [ -n "$raw_pkg" ]; do
         # Strip invisible Windows/Mac carriage returns
         raw_pkg="${raw_pkg%$'\r'}"
 
@@ -432,21 +447,17 @@ elif [[ "$MOTO_MODEL" =~ [gG]45 ]]; then
     echo "📲 $MOTO_MODEL detected — checking control center lock screen access..."
     if adb shell am start -n com.android.systemui/com.motorola.systemui.prc.settings.PanelViewSettingActivity >/dev/null 2>&1; then
         sleep 0.8
-        # Only trust the dump if it was written just now. uiautomator can exit 0
-        # without writing a file, so remove the old /sdcard/ui.xml first.
-        if ! adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 \
-           || ! adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 \
-           || ! PANEL_XML=$(adb shell cat /sdcard/ui.xml 2>/dev/null); then
-            PANEL_XML=""
-        fi
-        if grep -q 'id/switch_widget[^>]*checked="true"' <<<"$PANEL_XML"; then
-            if adb shell input tap 618 1387; then
+        PANEL_STATE=$(read_panel_switch)
+        if [ "$PANEL_STATE" = on ]; then
+            # The tap counts only if the switch then reads as off.
+            if adb shell input tap 618 1387 && sleep 0.8 && [ "$(read_panel_switch)" = off ]; then
                 echo "   ✅ Control center lock screen access was ENABLED — toggled OFF."
             else
-                echo "   ⚠️  Control center lock screen access was ENABLED but the tap failed."
+                echo "   ⚠️  Control center lock screen access was ENABLED and is not confirmed off. Turn it off on"
+                echo "   the phone: Settings → Home & lock screen → Control center."
                 record_failure "turn off control center lock screen access"
             fi
-        elif grep -q 'id/switch_widget[^>]*checked="false"' <<<"$PANEL_XML"; then
+        elif [ "$PANEL_STATE" = off ]; then
             echo "   ⏭️  Control center lock screen access already DISABLED — no action taken."
         else
             echo "   ⚠️  Could not read the control center lock screen switch. Check that it is off on the"
