@@ -383,7 +383,8 @@ class SplitRestoreFlowTest {
 
         // Real T/N and a real 16-char fingerprint are rendered.
         composeRule.onNodeWithText("This wallet's seed was split into 6 shares; any 3 are needed", substring = true).assertExists()
-        composeRule.onNodeWithText("The fingerprint you should see is ", substring = true).assertExists()
+        composeRule.onNodeWithText("It must print ", substring = true).assertExists()
+        composeRule.onNodeWithText(", the fingerprint S4 showed.", substring = true).assertExists()
     }
 
     @Test

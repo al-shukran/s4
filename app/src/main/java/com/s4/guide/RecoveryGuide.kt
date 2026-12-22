@@ -31,6 +31,12 @@ import com.s4.model.SplitParams
  * beneficiary to paste the hex the SLIP-39 tool returns. The text names only
  * frozen standards and long-lived tools.
  *
+ * The guide tells the reader to download the tools on an online computer and
+ * to do every step on an offline one; the Python commands read the hex, the
+ * words and the passphrase from the keyboard, so no secret lands in a shell
+ * history. Step 4 checks the words and passphrase against S4's fingerprint
+ * with a command that prints the same value: no wallet shows it.
+ *
  * S4 stores the BIP-39 entropy as the SLIP-39 master secret, so step 1 names
  * only tools that print that master secret as hex. A wallet that imports SLIP-39
  * shares uses the master secret as its BIP-32 seed and opens a different, empty
@@ -41,10 +47,22 @@ object RecoveryGuide {
     private const val BIP39_TOOL = "iancoleman.io/bip39"
     private const val SLIP39_TOOL = "iancoleman.io/slip39"
 
+    /** The pinned Python packages: shamir recover (step 1) and mnemonic (steps 3 and 4). */
+    private const val PY_PACKAGES = "\"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21"
+
+    /** Download online, then work on a computer with no network connection. */
+    private const val OFFLINE =
+        "Work offline. On a computer with internet, save the web pages $SLIP39_TOOL and $BIP39_TOOL " +
+            "(in the browser: Save As), or download the Python tools:\n" +
+            "   pip download $PY_PACKAGES -d s4-tools\n" +
+            "Copy them to a computer with no network connection and do every step below there. " +
+            "Install the Python tools there with:\n" +
+            "   pip install --no-index --find-links s4-tools $PY_PACKAGES\n\n"
+
     /** Step 1's tools and warnings; the caller appends the passphrase note. */
     private const val STEP1_TOOLS =
         "shares into a SLIP-39 tool that shows the master secret as hex: the \"Combine\" section of " +
-            "$SLIP39_TOOL, or the shamir recover command (pip install \"shamir-mnemonic[cli]\"). " +
+            "$SLIP39_TOOL, or the shamir recover command. " +
             "Leave the SLIP-39 passphrase empty."
     private const val STEP1_NO_WALLET =
         " Do not enter the shares into a wallet or hardware wallet: one that accepts SLIP-39 shares " +
@@ -52,9 +70,22 @@ object RecoveryGuide {
 
     /** Step 3's conversion command; the beneficiary pastes the step 2 hex. */
     private const val CONVERT_COMMAND =
-        "   pip install mnemonic\n" +
-            "   python -c \"from mnemonic import Mnemonic; print(Mnemonic('english').to_mnemonic(bytes.fromhex('<hex>')))\"\n" +
-            "   (replace <hex> with the hex from step 2)\n\n"
+        "   python -c \"from mnemonic import Mnemonic; print(Mnemonic('english').to_mnemonic(bytes.fromhex(input('hex: '))))\"\n" +
+            "   and paste the hex from step 2.\n\n"
+
+    /**
+     * Step 4's check: prints S4's fingerprint, the first 16 hex characters of
+     * SHA-256 of the BIP-39 seed ([Bip39.fingerprint]). Wallets do not show it.
+     */
+    private const val CHECK_COMMAND =
+        "   python -c \"import hashlib; from mnemonic import Mnemonic; w = ' '.join(input('words: ').split()); " +
+            "print(hashlib.sha256(Mnemonic.to_seed(w, input('passphrase: '))).hexdigest()[:16])\"\n"
+
+    private fun checkStep(enter: String, fingerprint: String): String =
+        "4. Check the words with the Python tools (wallets do not show this check). Run:\n" +
+            CHECK_COMMAND +
+            "   and enter $enter. It must print $fingerprint, the fingerprint S4 showed. " +
+            "If it prints anything else, a word or the passphrase is wrong.\n\n"
 
     /**
      * Renders the guide for a completed split.
@@ -83,19 +114,21 @@ object RecoveryGuide {
             append("(from these shares) and the passphrase.\n\n")
         }
 
+        append(OFFLINE)
         append("To recover the wallet:\n\n")
         append("1. Enter ${params.threshold} $STEP1_TOOLS")
-        if (passphraseUsed) append(" The BIP-39 passphrase is used only in step 4.")
+        if (passphraseUsed) append(" The BIP-39 passphrase is used only in steps 4 and 5.")
         append(STEP1_NO_WALLET)
         append("2. The result is ${seedWordCount * 4 / 3} bytes of hex. That value IS the BIP-39 entropy.\n\n")
         append("3. Convert it to the $seedWordCount seed words at $BIP39_TOOL (\"Raw Entropy\" tab), or with:\n")
         append(CONVERT_COMMAND)
         if (passphraseUsed) {
-            append("4. Import the $seedWordCount seed words AND the passphrase into any BIP-39 wallet. ")
+            append(checkStep("the $seedWordCount seed words, then the passphrase", fingerprint))
+            append("5. Import the $seedWordCount seed words AND the passphrase into any BIP-39 wallet.\n\n")
         } else {
-            append("4. Import the $seedWordCount seed words into any BIP-39 wallet — that is the whole wallet. ")
+            append(checkStep("the $seedWordCount seed words, then an empty passphrase", fingerprint))
+            append("5. Import the $seedWordCount seed words into any BIP-39 wallet — that is the whole wallet.\n\n")
         }
-        append("The fingerprint you should see is $fingerprint.\n\n")
 
         append("The BIP-39 and SLIP-39 wordlists are published and frozen in their official specs.\n")
         if (passphraseUsed) {
@@ -117,15 +150,16 @@ object RecoveryGuide {
         append("RECOVERY GUIDE — keep this with your shares.\n\n")
         append("This wallet's seed was split into <N> shares; any <T> are needed. ")
         append("The shares are SLIP-39 mnemonic shares (real words, not hex).\n\n")
+        append(OFFLINE)
         append("To recover the wallet:\n\n")
         append("1. Enter <T> $STEP1_TOOLS")
-        append(" If the wallet has a BIP-39 passphrase, use it only in step 4, with the seed words.")
+        append(" If the wallet has a BIP-39 passphrase, use it only in steps 4 and 5, with the seed words.")
         append(STEP1_NO_WALLET)
         append("2. The result is ${orList(byteCounts)} bytes of hex. That value IS the BIP-39 entropy.\n\n")
         append("3. Convert it to the seed words (${pairList(byteCounts, wordCounts)}) at $BIP39_TOOL (\"Raw Entropy\" tab), or with:\n")
         append(CONVERT_COMMAND)
-        append("4. Import the ${orList(wordCounts)} seed words into any BIP-39 wallet — that is the whole wallet. ")
-        append("The fingerprint you should see is <fingerprint>.\n\n")
+        append(checkStep("the seed words, then the BIP-39 passphrase (empty if the wallet has none)", "<fingerprint>"))
+        append("5. Import the ${orList(wordCounts)} seed words into any BIP-39 wallet, with the passphrase if it has one.\n\n")
         append("The BIP-39 and SLIP-39 wordlists are published and frozen in their official specs.\n")
     }
 

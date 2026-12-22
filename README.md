@@ -82,7 +82,7 @@ The result: if an adversary pressures the user to unlock the phone, or guesses t
 
 1. Create the wallet in AirGap Vault on the offline phone. Entropy can come from the user's **physical dice rolls** — AirGap Vault's Coin Flip & Dice Roll, or raw entropy hex fed straight into S4.
 2. Open S4 and split the seed into N shares with your chosen threshold (default **6 shares, any 3**). Write each share on paper and store them in different places.
-3. Hand-copy the **Recovery Guide** and keep it with the shares. It names only frozen standards and long-lived tools (e.g. `iancoleman.io/slip39`, `shamir recover` from `python-shamir-mnemonic`, `iancoleman.io/bip39`, `python-mnemonic`), so a beneficiary can rebuild the wallet in 2076 with no app and no domain knowledge.
+3. Hand-copy the **Recovery Guide** and keep it with the shares. It names only frozen standards and long-lived tools (e.g. `iancoleman.io/slip39`, `shamir recover` from `python-shamir-mnemonic`, `iancoleman.io/bip39`, `python-mnemonic`), so a beneficiary can rebuild the wallet in 2076 with no app and no domain knowledge. It says to download the tools (Python packages pinned by version) on an online computer and to do the recovery on one with no network connection, and gives a command that prints S4's fingerprint to check the words and passphrase: wallets do not show it.
 4. If the phone is ever reset, destroyed, or lost, any T shares restore the exact seed — in this app, or with a SLIP-39 tool that shows the master secret as hex (the Recovery Guide names them). A wallet that imports SLIP-39 shares opens a different, empty wallet from S4 shares: S4 stores the BIP-39 entropy, not the BIP-32 seed, as the SLIP-39 master secret.
 
 ## What it does
