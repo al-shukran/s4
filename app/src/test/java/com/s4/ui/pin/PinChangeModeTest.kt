@@ -94,6 +94,7 @@ class PinChangeModeTest {
 
     @Test
     fun `an unreadable PIN is set without verifying the old one`() {
+        setReadablePin("123456")
         prefs.edit().putString("pin_record", "enc:broken").apply()
         assertEquals(PinChangeSubmit.Create, decidePinChangeSubmit(repository, PinChangeMode.Replace, "654321", "654321"))
     }
