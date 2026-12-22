@@ -1,5 +1,7 @@
 name: CI
 
+# Pull requests have no path filter, so "pr-ok" reports on every one of them; the
+# "changes" job skips the heavy jobs when nothing relevant changed.
 on:
   push:
     branches: [master]
@@ -16,18 +18,6 @@ on:
       - 'airgap/**'
       - '.github/workflows/**'
   pull_request:
-    paths:
-      - 'app/**'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'settings-gradle.lockfile'
-      - 'gradle/libs.versions.toml'
-      - 'Makefile'
-      - 'tools/**'
-      - 'airgap/**'
-      - '.github/workflows/**'
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -37,8 +27,40 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # On a pull request HEAD is the merge commit, so HEAD^1 is the base branch.
+      # Keep the paths in step with the push filter above.
+      - name: Decide whether the heavy jobs run
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          relevant=true
+          if [[ "$EVENT" == pull_request ]]; then
+            git rev-parse --verify --quiet HEAD^2 >/dev/null
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- \
+              app/ gradle/ gradle.properties build.gradle.kts settings.gradle.kts \
+              settings-gradle.lockfile Makefile tools/ airgap/ .github/workflows/)
+            [[ -n "$changed" ]] || relevant=false
+          fi
+          echo "relevant=$relevant" | tee -a "$GITHUB_OUTPUT"
+
   checks:
     name: Unit tests · lint · build
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -95,6 +117,8 @@ jobs:
 
   instrumented:
     name: Instrumented tests (emulator)
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -175,3 +199,25 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.injected.build.abi=x86_64
+
+  # The one check for branch protection: fails unless "changes" succeeded and each
+  # heavy job succeeded, or was skipped because nothing relevant changed.
+  pr-ok:
+    name: pr-ok
+    if: always()
+    needs: [changes, checks, instrumented]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every CI job passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RELEVANT: ${{ needs.changes.outputs.relevant }}
+          CHECKS: ${{ needs.checks.result }}
+          INSTRUMENTED: ${{ needs.instrumented.result }}
+        run: |
+          echo "changes=$CHANGES relevant=$RELEVANT checks=$CHECKS instrumented=$INSTRUMENTED"
+          [[ "$CHANGES" == success ]] || exit 1
+          for result in "$CHECKS" "$INSTRUMENTED"; do
+            [[ "$result" == success || ( "$result" == skipped && "$RELEVANT" == false ) ]] || exit 1
+          done
