@@ -158,4 +158,91 @@ class RecoveryGuideTest {
             assertEquals(mnemonic, Bip39.entropyToMnemonic(recovered))
         }
     }
+
+    // S4-54-01: S4 stores the BIP-39 entropy as the SLIP-39 master secret, so
+    // step 1 may name only tools that print that master secret as hex. A wallet
+    // that imports SLIP-39 shares uses the master secret as its BIP-32 seed and
+    // opens a different, empty wallet. Each tool below was checked against its
+    // source: it combines classic (non-extendable) shares of 20, 23, 27, 30 and
+    // 33 words and prints the master secret as hex.
+    //   iancoleman.io/slip39: iancoleman/slip39 0.0.3, "Combine" section,
+    //     read-only "Master Secret" hex field (src/index.html, src/js/index.js).
+    //   shamir recover: trezor/python-shamir-mnemonic shamir_mnemonic/cli.py,
+    //     prints "Your master secret is: <hex>"; empty passphrase without -p.
+    // Step 1 is pinned word for word: a new tool or wallet name, in any case or
+    // spelling, changes this text and fails here until it is checked the same
+    // way and added.
+    private val step1Checked =
+        "shares into a SLIP-39 tool that shows the master secret as hex: the \"Combine\" section of " +
+            "iancoleman.io/slip39, or the shamir recover command (pip install \"shamir-mnemonic[cli]\"). " +
+            "Leave the SLIP-39 passphrase empty."
+    private val step1NoWallet =
+        " Do not enter the shares into a wallet or hardware wallet: one that accepts SLIP-39 shares " +
+            "opens a different, empty wallet from them."
+
+    private fun step1(text: String): String = text.substringAfter("\n1. ").substringBefore("\n\n2. ")
+
+    private fun allGuides(): List<Pair<String, String>> =
+        Bip39.VALID_WORD_COUNTS.sorted().flatMap { words ->
+            listOf(false, true).map { pass ->
+                "$words words, passphrase=$pass" to RecoveryGuide.render(SplitParams(3, 6), words, "0011aabb", pass)
+            }
+        } + ("generic" to RecoveryGuide.renderGeneric())
+
+    @Test
+    fun step1_namesOnlyToolsThatPrintTheMasterSecretAsHex() {
+        for (words in Bip39.VALID_WORD_COUNTS.sorted()) {
+            for (pass in listOf(false, true)) {
+                val note = if (pass) " The BIP-39 passphrase is used only in step 4." else ""
+                assertEquals(
+                    "$words words, passphrase=$pass",
+                    "Enter 3 $step1Checked$note$step1NoWallet",
+                    step1(RecoveryGuide.render(SplitParams(3, 6), words, "0011aabb", pass)),
+                )
+            }
+        }
+        assertEquals(
+            "generic",
+            "Enter <T> $step1Checked If the wallet has a BIP-39 passphrase, use it only in step 4, with the seed words.$step1NoWallet",
+            step1(RecoveryGuide.renderGeneric()),
+        )
+    }
+
+    @Test
+    fun step1_saysToLeaveTheSlip39PassphraseEmpty() {
+        for ((name, text) in allGuides()) {
+            assertTrue("$name: $text", step1(text).contains("Leave the SLIP-39 passphrase empty."))
+        }
+        for (text in listOf(RecoveryGuide.render(SplitParams(3, 6), 12, "0011aabb", true), RecoveryGuide.renderGeneric())) {
+            assertTrue(text, step1(text).contains("BIP-39 passphrase") && step1(text).contains("only in step 4"))
+        }
+    }
+
+    // Why step 1 says to leave the SLIP-39 passphrase empty: a BIP-39
+    // passphrase typed there returns other bytes of the same length, no error.
+    @Test
+    fun slip39PassphraseField_returnsOtherBytesWithNoError() {
+        val entropy = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val shares = Slip39.split(SplitParams(3, 6), entropy)
+        val wrong = Slip39.combine(shares.take(3), "wallet passphrase")
+        assertEquals(entropy.size, wrong.size)
+        assertFalse(entropy.contentEquals(wrong))
+        assertTrue(entropy.contentEquals(Slip39.combine(shares.take(3))))
+    }
+
+    // Where else: user-facing text outside the guide must not send a
+    // beneficiary to any SLIP-39 tool or to a Trezor either.
+    @Test
+    fun userDocs_doNotSendTheReaderToAnySlip39ToolOrAWallet() {
+        val docs = listOf("README.md", "about.md", "user-guide.md", "app/src/main/res/values/strings.xml") +
+            (File("fastlane").takeIf { it.exists() } ?: File("../fastlane")).walk().filter { it.isFile }.map { it.path }.toList()
+        val bad = Regex("(?i)\\bany (surviving )?SLIP-39|\\ba Trezor|Trezor (device|wallet)")
+        for (path in docs) {
+            val f = listOf(File(path), File("..", path)).firstOrNull { it.exists() } ?: File(path)
+            if (!f.exists()) continue
+            f.readLines().forEachIndexed { i, line ->
+                assertFalse("${f.path}:${i + 1}: $line", bad.containsMatchIn(line))
+            }
+        }
+    }
 }

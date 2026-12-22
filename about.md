@@ -36,7 +36,7 @@ This wallet's seed was split into <N> shares; any <T> are needed. The shares are
 
 To recover the wallet:
 
-1. Enter <T> shares into any SLIP-39 tool (e.g. iancoleman.io/slip39, or a Trezor device).
+1. Enter <T> shares into a SLIP-39 tool that shows the master secret as hex: the "Combine" section of iancoleman.io/slip39, or the shamir recover command (pip install "shamir-mnemonic[cli]"). Leave the SLIP-39 passphrase empty. If the wallet has a BIP-39 passphrase, use it only in step 4, with the seed words. Do not enter the shares into a wallet or hardware wallet: one that accepts SLIP-39 shares opens a different, empty wallet from them.
 
 2. The result is 16, 20, 24, 28 or 32 bytes of hex. That value IS the BIP-39 entropy.
 

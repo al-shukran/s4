@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Security
+- **The Recovery Guide named a Trezor in step 1, which restores a different, empty wallet from S4 shares.** S4 stores the BIP-39 entropy as the SLIP-39 master secret; a wallet that imports SLIP-39 shares uses that secret as its BIP-32 seed instead. Step 1 now names only tools that show the master secret as hex (the "Combine" section of iancoleman.io/slip39, and `shamir recover` from python-shamir-mnemonic), says to leave the SLIP-39 passphrase empty and to use a BIP-39 passphrase only in step 4, and warns against entering the shares into a wallet. A guide copied from v0.1.0 to v0.2.1 still names a Trezor: follow its iancoleman.io/slip39 path with an empty passphrase, or rewrite the guide from this version.
 - The PIN lockout can no longer be reset by deleting its record or putting back an earlier copy of it. A missing, edited or earlier record, or an edited clock record, now locks for 24 hours instead of 30 seconds. The first start after the update converts the existing record once and keeps its count. Limits are in `SECURITY.md`.
 
 ## [0.2.1] - 2026-12-20
