@@ -126,7 +126,7 @@ class BuildInputsTest {
         try {
             for (line in listOf("uses-permission:", "uses-permission-sdk-23:", "optional-permission:")) {
                 File(tools, "aapt").apply {
-                    writeText("#!/bin/sh\necho \"$line name='android.permission.INTERNET'\"\n")
+                    writeText("#!/bin/sh\necho \"package: com.s4\"\necho \"$line name='android.permission.INTERNET'\"\n")
                     setExecutable(true)
                 }
                 val process = ProcessBuilder("bash", File(root, "tools/release/verify-release.sh").path, "app.apk", tools.path)
@@ -169,6 +169,7 @@ class BuildInputsTest {
                 writeText(
                     "#!/bin/sh\n" +
                         "if [ \"\$2\" = permissions ]; then\n" +
+                        "  echo \"package: com.s4\"\n" +
                         "  echo \"uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'\"\n" +
                         "else\n" +
                         "  cat <<'XML'\n" + commitXml + "XML\n" +
