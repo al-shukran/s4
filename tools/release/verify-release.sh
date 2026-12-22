@@ -6,17 +6,19 @@
 #   2. its signature verifies and its only signer is the S4 release key
 #      (SHA-256 in tools/release/signing-cert.sha256);
 #   3. it names the commit it was built from (com.s4.source_commit), and that
-#      commit is the HEAD of the clean git checkout the script is in: git must
-#      watch every file and report no change. Files hidden by ignore patterns
-#      are not checked. Outside a git checkout the commit cannot be compared,
-#      so the script fails unless VERIFY_ALLOW_UNCHECKED_COMMIT=1.
-# A check whose input cannot be read fails. Then it prints the provenance record
+#      commit is the HEAD of the git checkout the script is in, against which
+#      git status, read through a fresh index, reports nothing. A copy without
+#      its own checkout cannot be compared, so the script fails unless
+#      VERIFY_ALLOW_UNCHECKED_COMMIT=1.
+# A check that cannot be completed fails. Then it prints the provenance record
 # to publish with the release.
 #
 # Usage: [VERIFY_ALLOW_UNCHECKED_COMMIT=1] verify-release.sh <apk> <build-tools-dir>
-#   VERIFY_ALLOW_UNCHECKED_COMMIT=1  outside a git checkout, continue and record
+#   VERIFY_ALLOW_UNCHECKED_COMMIT=1  for a copy without its own checkout (no
+#                                    .git beside tools/), continue and record
 #                                    in the provenance that the commit was not
-#                                    checked. No effect inside a checkout.
+#                                    checked. No effect in a checkout, or when
+#                                    git cannot run.
 set -euo pipefail
 
 APK="${1:?usage: verify-release.sh <apk> <build-tools-dir>}"
@@ -44,7 +46,7 @@ while IFS= read -r p; do
     allowed=no
     for a in "${ALLOWED_PERMISSIONS[@]}"; do [[ "$p" == "$a" ]] && allowed=yes; done
     [[ "$allowed" == yes ]] || fail "unexpected permission $p"
-done <<< "$permissions"
+done <<< "$permissions" || fail "the permissions were not checked"
 
 echo "== signature =="
 [[ "$EXPECTED_CERT" =~ $SHA256 ]] || fail "tools/release/signing-cert.sha256 does not hold a SHA-256"
@@ -62,22 +64,30 @@ echo "built from commit $commit"
 commit_note=""
 # Only the repository whose top is ROOT counts, whatever the caller's environment.
 unset $(git rev-parse --local-env-vars 2>/dev/null)
-src() { git -C "$ROOT" --no-replace-objects -c core.fsmonitor=false "$@"; }
+src() { git -C "$ROOT" --no-replace-objects "$@"; }
 if head="$(src rev-parse HEAD 2>/dev/null)" && [[ "$(src rev-parse --show-toplevel 2>/dev/null)" -ef "$ROOT" ]]; then
     [[ "$commit" == "$head" ]] || fail "the APK was built from $commit, but this checkout is at $head"
-    changes="$(src status --porcelain --untracked-files=normal)" || fail "git status failed, so the checkout was not checked"
-    [[ -z "$changes" ]] || fail "this checkout has uncommitted changes"
-    files="$(src ls-files -v)" || fail "git ls-files failed, so the checkout was not checked"
-    unwatched="$(sed '/^H /d' <<< "$files")"
-    [[ -z "$unwatched" ]] || fail "git status does not watch every file: $unwatched"
+    # A fresh index holds no saved file times or per-file flags, so git reads
+    # every file. Anything git prints, warnings too, fails the check.
+    index_dir="$(mktemp -d)"
+    compared=0
+    changes="$(export GIT_INDEX_FILE="$index_dir/index"
+        { src read-tree HEAD &&
+            src status --porcelain --untracked-files=normal --ignore-submodules=none; } 2>&1)" || compared=$?
+    rm -rf "$index_dir"
+    [[ "$compared" == 0 ]] || fail "git could not compare the checkout with HEAD: $changes"
+    [[ -z "$changes" ]] || fail "this checkout has uncommitted changes, or git could not read all of it:
+$changes"
 else
+    git --version >/dev/null 2>&1 && [[ ! -e "$ROOT/.git" ]] ||
+        fail "source commit not checked: git cannot check this checkout"
     unchecked="source commit not checked: not a git checkout"
     [[ "${VERIFY_ALLOW_UNCHECKED_COMMIT:-}" == 1 ]] || fail "$unchecked"
     echo "$unchecked"
     commit_note=" (not checked: not a git checkout)"
 fi
 
-apk_sha256="$(shasum -a 256 "$APK" | cut -d' ' -f1)"
+apk_sha256="$(shasum -a 256 "$APK" | cut -d' ' -f1)" || fail "shasum failed on the APK"
 [[ "$apk_sha256" =~ $SHA256 ]] || fail "shasum gave no SHA-256 for the APK"
 
 echo "== provenance =="
