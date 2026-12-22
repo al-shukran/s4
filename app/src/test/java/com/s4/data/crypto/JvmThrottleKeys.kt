@@ -4,7 +4,10 @@ import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-/** In-memory [ThrottleKeys]; [unavailable] stands in for a Keystore that cannot be used now. */
+/**
+ * In-memory [ThrottleKeys]; [unavailable] stands in for a Keystore that cannot
+ * be used now, such as on a locked phone, where a key can still be deleted.
+ */
 class JvmThrottleKeys : ThrottleKeys {
     private val slots = mutableMapOf<Int, ByteArray>()
     var unavailable = false
@@ -15,6 +18,8 @@ class JvmThrottleKeys : ThrottleKeys {
     }
 
     override fun regenerate(slot: Int) {
+        // As KeystoreThrottleKeys: the old key is deleted before the new one is made.
+        slots.remove(slot)
         check(!unavailable)
         slots[slot] = ByteArray(32).also { SecureRandom().nextBytes(it) }
     }

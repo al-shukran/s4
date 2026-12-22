@@ -271,11 +271,17 @@ internal class PinStore(
      * Writes [throttle], with [extra] values in the same commit, tagged under a
      * new key in the slot the stored record does not use; the old slot's key is
      * deleted only after the commit, so a failed write leaves the stored record
-     * valid. Returns false when nothing was written.
+     * valid. Returns false when nothing was written, also when the stored
+     * record cannot be read now (a locked phone): its slot is then unknown, and
+     * replacing that slot's key would make a valid record read as tampered.
      */
     private fun writeThrottle(throttle: PinThrottle, extra: List<Pair<String, String>> = emptyList()): Boolean {
         if (throttle.lockoutUntil > 0L && !clock.persistNow()) return false
-        val slot = if (storedSlot() == 0) 1 else 0
+        val slot = when (val read = store.readProtected(KEY_PIN_THROTTLE)) {
+            ProtectedPrefsStore.ProtectedRead.Unavailable -> return false
+            is ProtectedPrefsStore.ProtectedRead.Value -> if (slotOf(read.value) == 0) 1 else 0
+            else -> 0
+        }
         val tag = try {
             keys.regenerate(slot)
             keys.mac(slot, tagInput(slot, throttle))
@@ -297,10 +303,9 @@ internal class PinStore(
         return true
     }
 
-    /** The slot of the stored record in the current form, or null. */
-    private fun storedSlot(): Int? {
-        val value = (store.readProtected(KEY_PIN_THROTTLE) as? ProtectedPrefsStore.ProtectedRead.Value)?.value
-        val parts = value?.split(':') ?: return null
+    /** The slot of a stored record [value] in the current form, or null. */
+    private fun slotOf(value: String): Int? {
+        val parts = value.split(':')
         return if (parts.size == THROTTLE_FIELDS && parts[0] == THROTTLE_VERSION) parts[1].toIntOrNull() else null
     }
 

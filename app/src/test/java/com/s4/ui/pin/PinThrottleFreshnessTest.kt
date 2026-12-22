@@ -19,6 +19,7 @@ package com.s4.ui.pin
 import com.s4.data.crypto.JvmPrefsCrypto
 import com.s4.data.crypto.JvmThrottleKeys
 import com.s4.data.crypto.PinManager
+import com.s4.data.crypto.PrefsCrypto
 import com.s4.data.repository.PinLockoutPolicy
 import com.s4.data.repository.PinRepository
 import com.s4.data.repository.ProtectedPrefsStore
@@ -37,7 +38,21 @@ import org.junit.Test
 class PinThrottleFreshnessTest {
 
     private val prefs = InMemorySharedPreferences()
-    private val crypto = JvmPrefsCrypto()
+    private var phoneLocked = false
+
+    /** The PIN key, unusable while [phoneLocked], as on a locked phone (#28). */
+    private val crypto = object : PrefsCrypto {
+        private val inner = JvmPrefsCrypto()
+        private fun unlocked() = inner.also { check(!phoneLocked) }
+        override fun encrypt(data: ByteArray, aad: ByteArray) = unlocked().encrypt(data, aad)
+        override fun decrypt(ciphertext: ByteArray, iv: ByteArray, aad: ByteArray) = unlocked().decrypt(ciphertext, iv, aad)
+        override fun hmac(data: ByteArray) = unlocked().hmac(data)
+    }
+
+    private fun lockPhone(locked: Boolean) {
+        phoneLocked = locked
+        keys.unavailable = locked
+    }
     private var elapsed = 1_000L
     private var checks = 0
     private val wrong: (String, ByteArray, ByteArray, Int, String) -> Boolean = { _, _, _, _, _ -> checks++; false }
@@ -265,6 +280,26 @@ class PinThrottleFreshnessTest {
         assertTrue(prefs.contains("pin_throttle"))
         assertTrue(repo().getPinFailedAttempts() <= 2)
         assertFalse("the record left behind reads as valid", ProtectedPrefsStore.consumeProcessTamperFlag())
+    }
+
+    @Test
+    fun `a phone that locks while a correct PIN is checked leaves a valid record`() {
+        val lockingRight: (String, ByteArray, ByteArray, Int, String) -> Boolean = { p, s, h, i, a ->
+            lockPhone(true) // the PIN check takes about 0.7 s on a phone
+            right(p, s, h, i, a)
+        }
+        // Each stored failure moves the record to the other key slot: cover both.
+        repeat(2) {
+            submitPinAttempt(repo(), wrong, "000000")
+            assertEquals(AuthPinSubmitDecision.Unlock, submitPinAttempt(repo(), lockingRight, "135790").decision)
+            lockPhone(false)
+
+            val reopened = repo()
+            assertEquals(0L, reopened.getPinLockoutRemainingMs())
+            assertTrue(reopened.getPinFailedAttempts() <= PinLockoutPolicy.MAX_ATTEMPTS)
+            assertFalse("nothing may read as tampered", ProtectedPrefsStore.consumeProcessTamperFlag())
+            assertEquals(AuthPinSubmitDecision.Unlock, submitPinAttempt(reopened, right, "135790").decision)
+        }
     }
 
     @Test
