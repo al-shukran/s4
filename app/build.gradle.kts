@@ -49,6 +49,12 @@ tasks.register<Exec>("hostNativeTest") {
 
 tasks.withType<Test>().configureEach {
     dependsOn("buildHostSlip39", "hostNativeTest")
+    // Unit tests read files that are not declared as task inputs (CI workflows,
+    // the manifest, backup rules, this build script, and the vendored native
+    // sources through the host library). A cached or up-to-date result would
+    // stay green after those files change, so every run executes the task.
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
 }
 
 android {
