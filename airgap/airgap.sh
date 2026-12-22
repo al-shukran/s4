@@ -46,12 +46,15 @@ fi
 
 # Every entry needs a valid package name (it is passed to the device shell),
 # a GitHub HTTPS URL and a SHA-256 checksum. Checked before the phone is touched.
-INVALID_ENTRIES=$(jq -r '.[] | select(
-        ((.pkg | type) != "string" or (.pkg | test("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$") | not))
-        or ((.url | type) != "string" or (.url | test("^https://github\\.com/[^[:space:]]+$") | not))
-        or ((.checksum | type) != "string" or (.checksum | test("^sha256:[0-9a-f]{64}$") | not))
-    ) | tojson' "$JSON_FILE")
-if [ -n "$INVALID_ENTRIES" ]; then
+# \A and \z anchor the whole string: "$" also matches before a final newline,
+# and a newline would shift the tab-separated fields read below. A jq error
+# (an entry that is not an object) also rejects the file.
+if ! INVALID_ENTRIES=$(jq -r '.[] | select(
+        type != "object"
+        or ((.pkg | type) != "string" or (.pkg | test("\\A[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+\\z") | not))
+        or ((.url | type) != "string" or (.url | test("\\Ahttps://github\\.com/[^[:space:][:cntrl:]]+\\z") | not))
+        or ((.checksum | type) != "string" or (.checksum | test("\\Asha256:[0-9a-f]{64}\\z") | not))
+    ) | tojson' "$JSON_FILE" 2>&1) || [ -n "$INVALID_ENTRIES" ]; then
     echo "❌ Error: $JSON_FILE has entries with an invalid pkg, url or checksum:" >&2
     echo "$INVALID_ENTRIES" >&2
     exit 1

@@ -71,7 +71,8 @@ run() {
         json+="$sep$(jq -nc --arg p "$pkg" --arg u "https://github.com/x/y/releases/download/v1/$f" --arg c "sha256:$sum" '{name:"t",pkg:$p,url:$u,checksum:$c}')"
         sep=","
     done
-    echo "$json]" > "$w/apps.json"
+    # MUTATE: optional jq filter applied to the generated apps.json.
+    jq "${MUTATE:-.}" <<<"$json]" > "$w/apps.json"
     out=$(cd "$w" && env PATH="$t/bin:$PATH" FAKE="$t" W="$w" DEV="$dev" "$@" bash ./airgap.sh 2>&1); code=$?
 }
 
@@ -102,6 +103,24 @@ run pkg-injection
 check pkg-injection "exit 1" test "$code" -eq 1
 check pkg-injection "nothing injected" bash -c '! grep -q injected "$1"' _ "$dev/settings"
 check pkg-injection "no device change" bash -c '! grep -qE "adb (install|shell)" "$1"' _ "$dev/adb.log"
+
+# "$" in a jq regex also matches before a final newline. A pkg ending in a
+# newline would shift the tab-separated fields, so the URL reaches the device
+# shell as the package name.
+PKGS=(com.rosan.dhizuku com.s4)
+MUTATE='.[1].pkg += "\n" | .[1].url = "https://github.com/a;settings${IFS}put${IFS}global${IFS}injected${IFS}1"'
+run newline-pkg
+check newline-pkg "exit 1" test "$code" -eq 1
+check newline-pkg "nothing injected" bash -c '! grep -q injected "$1"' _ "$dev/settings"
+check newline-pkg "no device change" bash -c '! grep -qE "adb (install|shell)" "$1"' _ "$dev/adb.log"
+
+# A non-object entry stops jq; the entries after it were neither checked nor
+# installed, and the run used to end "successfully" without them.
+MUTATE='.[:1] + ["x"] + .[1:]'
+run non-object-entry
+check non-object-entry "exit 1" test "$code" -eq 1
+check non-object-entry "no device change" bash -c '! grep -qE "adb (install|shell)" "$1"' _ "$dev/adb.log"
+MUTATE=.
 
 [[ $fails -eq 0 ]] && echo "airgap-test: all passed"
 exit "$fails"
