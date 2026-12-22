@@ -222,6 +222,11 @@ fun S4App() {
                 )
             }
             composable(Routes.GUIDE) {
+                // Back leaves the guide the way Done does: the split is dropped (#27).
+                BackHandler {
+                    splitViewModel.dismissResult()
+                    navController.popBackStack()
+                }
                 RecoveryGuideScreen(
                     viewModel = splitViewModel,
                     onDone = {

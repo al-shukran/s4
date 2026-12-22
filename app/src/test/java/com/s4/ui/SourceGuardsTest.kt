@@ -17,6 +17,7 @@
 package com.s4.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -252,5 +253,43 @@ class SourceGuardsTest {
         assertTrue("Word text must not be clipped to one line:\n" + offenders.joinToString("\n"), offenders.isEmpty())
         val restore = File(mainSources, "com/s4/ui/RestoreScreen.kt").readText()
         assertTrue(Regex("""ShareWords\(\s*words = res\.words""").containsMatchIn(restore))
+    }
+
+    /** #57: the PIN check and the MAC check compare with MessageDigest.isEqual, so a plain equality cannot replace them. */
+    @Test
+    fun secretComparisonsUseMessageDigestIsEqual() {
+        val pin = File(mainSources, "com/s4/data/crypto/PinManager.kt").readText()
+        assertTrue(
+            "PinManager.verifyPin must compare hashes with MessageDigest.isEqual",
+            pin.contains("MessageDigest.isEqual(computedHash, expectedHash)"),
+        )
+        val prefs = File(mainSources, "com/s4/data/repository/ProtectedPrefsStore.kt").readText()
+        assertTrue(
+            "ProtectedPrefsStore must check the MAC with MessageDigest.isEqual",
+            prefs.contains("MessageDigest.isEqual(computed, mac)"),
+        )
+    }
+
+    /** Sessions have their own key pair, so a PIN reset deletes only the session keys and keeps the lockout record. */
+    @Test
+    fun sessionsUseTheirOwnKeyPair() {
+        val repo = File(mainSources, "com/s4/data/repository/SessionRepository.kt").readText()
+        assertTrue("SessionRepository must use KeystoreManager.forSessions()", repo.contains("KeystoreManager.forSessions()"))
+        assertFalse("SessionRepository must not use the PIN key pair", repo.contains("forPin()"))
+    }
+
+    /** #35: the boot receiver also runs on a clock change, so a clock set back erases sessions before a reboot hides it. */
+    @Test
+    fun theBootReceiverAlsoRunsOnClockChanges() {
+        val receiver = File(mainSources, "com/s4/data/session/SessionBootReceiver.kt").readText()
+        assertTrue(
+            "SessionBootReceiver must run on ACTION_TIME_CHANGED",
+            Regex("""action\s*!=\s*Intent\.ACTION_TIME_CHANGED""").containsMatchIn(receiver),
+        )
+        val manifest = File(mainSources.parentFile, "AndroidManifest.xml").readText()
+        assertTrue(
+            "the SessionBootReceiver must be registered for android.intent.action.TIME_SET",
+            Regex("""SessionBootReceiver"[\s\S]*?android\.intent\.action\.TIME_SET[\s\S]*?</receiver>""").containsMatchIn(manifest),
+        )
     }
 }

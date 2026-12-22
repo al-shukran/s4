@@ -140,13 +140,13 @@ class PinManagerTest {
     }
 
     @Test
-    fun `verifyPin is constant-time and same-length hashes do not leak timing`() {
+    fun `verifyPin rejects a wrong PIN for both the right hash and a different hash`() {
         val pin = "123456"
         val salt = pinManager.generateSalt()
         val correctHash = pinManager.hashPin(pin, salt)
         val wrongHash = pinManager.hashPin("654321", salt)
 
-        // Both should return the result without early termination
+        // Both stored hashes have the same length; the compare itself is guarded in SourceGuardsTest.
         assertFalse(pinManager.verifyPin("000000", salt, correctHash))
         assertFalse(pinManager.verifyPin("000000", salt, wrongHash))
     }
