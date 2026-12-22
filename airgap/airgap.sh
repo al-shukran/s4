@@ -19,6 +19,9 @@ record_failure() {
     FAILED_STEPS+=("$1")
 }
 
+# Steps the script cannot confirm: listed at the end for the user to do.
+MANUAL_STEPS=()
+
 # Defensive command runner
 run_defensive() {
     echo "⚙️  Running: $*"
@@ -27,6 +30,62 @@ run_defensive() {
         echo "   $output"
         record_failure "$*"
     fi
+}
+
+adb_reachable() {
+    [ "$(adb get-state 2>/dev/null)" = "device" ]
+}
+
+# The setting cannot be read back once USB debugging is off, so a sent command
+# is listed as a manual step, not as done. It can close the connection before
+# adb returns: a non-zero exit counts as sent only if the phone was reachable
+# before the command and is not reachable after it.
+disable_usb_debugging() {
+    local step="adb shell settings put global adb_enabled 0" output sent=false
+    echo "⚙️  Running: $step"
+    if ! adb_reachable; then
+        output="The phone was not reachable before this step."
+    elif output=$($step </dev/null 2>&1); then
+        sent=true
+    else
+        for _ in 1 2 3 4 5; do
+            sleep 1
+            if ! adb_reachable; then sent=true; break; fi
+        done
+    fi
+    if [ "$sent" = true ]; then
+        echo "   ➡️  Setting sent. It cannot be read back; see the manual step below."
+        MANUAL_STEPS+=("Check that USB debugging is off: Settings → About phone → Build number ×7 → Developer options. Then turn Developer options off.")
+        return 0
+    fi
+    echo "   ⚠️  Warning: USB debugging may still be on:"
+    echo "   $output"
+    record_failure "$step"
+}
+
+# True only if the installed APK is, byte for byte, the pinned one. Several
+# paths (split APKs) or a path that cannot be read count as not matching.
+installed_matches_pin() { # installed_matches_pin <pkg> <sha256>
+    local path copy="$TMP_DIR/installed.apk"
+    path=$(adb shell pm path "$1" </dev/null 2>/dev/null) || return 1
+    [[ "$path" == package:/* && "$path" != *$'\n'* ]] || return 1
+    rm -f "$copy"
+    adb pull "${path#package:}" "$copy" </dev/null >/dev/null 2>&1 || return 1
+    [ "$(shasum -a 256 "$copy" | awk '{print $1}')" = "$2" ]
+}
+
+# Prints "on", "off" or "unknown" for the switch on the open settings screen.
+# Only trust the dump if it was written just now. uiautomator can exit 0
+# without writing a file, so remove the old /sdcard/ui.xml first.
+read_panel_switch() {
+    local xml
+    if adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 \
+       && adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 \
+       && xml=$(adb shell cat /sdcard/ui.xml 2>/dev/null); then
+        if grep -q 'id/switch_widget[^>]*checked="true"' <<<"$xml"; then echo on; return; fi
+        if grep -q 'id/switch_widget[^>]*checked="false"' <<<"$xml"; then echo off; return; fi
+    fi
+    echo unknown
 }
 
 # ---------------------------------------------------------
@@ -67,6 +126,8 @@ echo "📦 Processing APKs..."
 RESULT_PKGS=()
 RESULT_STATUSES=()
 PROTECTED_PACKAGES=()
+DHIZUKU_PKG="com.rosan.dhizuku"
+DHIZUKU_CONFIRMED=false
 INDEX=0
 
 while IFS=$'\t' read -r pkg url checksum; do
@@ -75,11 +136,13 @@ while IFS=$'\t' read -r pkg url checksum; do
     PROTECTED_PACKAGES+=("$pkg")
 
     echo ""
-    echo "🔍 Checking if $pkg is already installed..."
-    if adb shell pm path "$pkg" </dev/null 2>/dev/null | grep -q "package:"; then
-        echo "✅ $pkg is already installed. Skipping download."
+    expected_hash="${checksum#*:}"
+    echo "🔍 Checking if the pinned build of $pkg is already installed..."
+    if installed_matches_pin "$pkg" "$expected_hash"; then
+        echo "✅ The pinned build of $pkg is already installed. Skipping download."
         RESULT_PKGS+=("$pkg")
         RESULT_STATUSES+=("✅ already installed")
+        [ "$pkg" = "$DHIZUKU_PKG" ] && DHIZUKU_CONFIRMED=true
         continue
     fi
 
@@ -96,7 +159,6 @@ while IFS=$'\t' read -r pkg url checksum; do
         continue
     fi
 
-    expected_hash="${checksum#*:}"
     actual_hash=$(shasum -a 256 "$filepath" | awk '{print $1}')
 
     if [ "$expected_hash" != "$actual_hash" ]; then
@@ -117,11 +179,16 @@ while IFS=$'\t' read -r pkg url checksum; do
     if ! INSTALL_OUTPUT=$(adb install -r -d -g -t "$filepath" </dev/null 2>&1); then
         echo "   ⚠️  Installation failed for $pkg:"
         echo "   $INSTALL_OUTPUT" | sed 's/^/   /'
+        echo "   If $pkg is already on the phone, that copy was left as it is and is not confirmed"
+        echo "   to be the pinned build. Android does not replace an app that is signed with"
+        echo "   another key or has a newer version. In that case, save what you need from the app"
+        echo "   (uninstalling deletes its data), uninstall it from the phone, then run this script again."
         RESULT_STATUSES[${#RESULT_STATUSES[@]}-1]="❌ install failed"
         record_failure "install $pkg"
         continue
     fi
     echo "   ✅ Installed $pkg."
+    [ "$pkg" = "$DHIZUKU_PKG" ] && DHIZUKU_CONFIRMED=true
 
 done < <(jq -r '.[] | "\(.pkg)\t\(.url)\t\(.checksum)"' "$JSON_FILE")
 
@@ -143,11 +210,15 @@ fi
 # ---------------------------------------------------------
 echo ""
 echo "👑 Setting Dhizuku as Device Owner..."
-DPM_OUTPUT=$(adb shell dpm set-device-owner com.rosan.dhizuku/.server.DhizukuDAReceiver 2>&1)
-DPM_EXIT=$?
-
-if [ $DPM_EXIT -ne 0 ]; then
-    if echo "$DPM_OUTPUT" | grep -qi "already"; then
+if [ "$DHIZUKU_CONFIRMED" != true ]; then
+    echo "   ⚠️  The pinned build of Dhizuku is not confirmed on the phone — Device Owner was not set."
+    record_failure "set Dhizuku as Device Owner"
+elif ! DPM_OUTPUT=$(adb shell dpm set-device-owner "$DHIZUKU_PKG/.server.DhizukuDAReceiver" 2>&1); then
+    # Several different dpm errors contain the word "already", so read the
+    # actual owner: the line after "Device Owner:" names its admin component.
+    DEVICE_OWNER=$(adb shell dumpsys device_policy 2>/dev/null \
+        | awk 'found { print $1; exit } /^ *Device Owner: *$/ { found = 1 }')
+    if [ "$DEVICE_OWNER" = "admin=ComponentInfo{com.rosan.dhizuku/com.rosan.dhizuku.server.DhizukuDAReceiver}" ]; then
         echo "✅ Dhizuku is already the Device Owner. (Skipped)"
     else
         echo "❌ Failed to set Device Owner." >&2
@@ -192,10 +263,18 @@ SKIPPED_COUNT=0
 ALREADY_COUNT=0
 DUP_COUNT=0
 
-# Snapshot current package state (cheap, single round-trip each)
+# Snapshot current package state (cheap, single round-trip each). Without
+# --user, pm can list the packages of every user. No phone has zero installed
+# packages, so an empty list means it was not read; zero disabled is normal.
 echo "   📋 Snapshotting current package state..."
-adb shell pm list packages --user 0 2>/dev/null | sed 's/^package://' | sort -u > "$TMP_DIR/user0_installed.txt"
-adb shell pm list packages -d 2>/dev/null | sed 's/^package://' | sort -u > "$TMP_DIR/user0_disabled.txt"
+PACKAGE_STATE_READ=false
+if INSTALLED_LIST=$(adb shell pm list packages --user 0 2>/dev/null) \
+   && grep -q '^package:' <<<"$INSTALLED_LIST" \
+   && DISABLED_LIST=$(adb shell pm list packages -d --user 0 2>/dev/null); then
+    PACKAGE_STATE_READ=true
+    sed 's/^package://' <<<"$INSTALLED_LIST" > "$TMP_DIR/user0_installed.txt"
+    sed 's/^package://' <<<"$DISABLED_LIST" > "$TMP_DIR/user0_disabled.txt"
+fi
 
 # ---------------------------------------------------------
 # process_pkg_list <file> <mode>
@@ -206,20 +285,27 @@ process_pkg_list() {
     local list_file="$1"
     local mode="$2"
 
-    if [ ! -f "$list_file" ]; then
-        echo "   ⚠️  $list_file not found — skipping."
+    if [ ! -f "$list_file" ] || [ ! -r "$list_file" ]; then
+        echo "   ⚠️  $list_file is not a readable file — its packages were not processed."
+        record_failure "read $list_file"
         return 0
     fi
 
-    while IFS= read -r raw_pkg; do
+    # The second test keeps a last line that has no final newline.
+    while IFS= read -r raw_pkg || [ -n "$raw_pkg" ]; do
         # Strip invisible Windows/Mac carriage returns
         raw_pkg="${raw_pkg%$'\r'}"
 
         # Strip "package:" prefix if you left them in the text file
         pkg="${raw_pkg#package:}"
 
-        # Regex: If it's empty or contains spaces (corrupted line), skip it
+        # Skip blank lines and comments; any other line must be a package name.
+        if [[ "$raw_pkg" != *[![:space:]]* || "$raw_pkg" == "#"* ]]; then
+            continue
+        fi
         if [[ ! "$pkg" =~ ^[a-z0-9._]+$ ]]; then
+            echo "   ⚠️  $list_file line is not a package name: $raw_pkg"
+            record_failure "$list_file line is not a package name: $raw_pkg"
             continue
         fi
 
@@ -310,15 +396,20 @@ process_pkg_list() {
     done < "$list_file"
 }
 
-echo "   ═══════════════════════════════════════════"
-echo "   📦 uninstall.txt (attempt uninstall, else disable)"
-echo "   ═══════════════════════════════════════════"
-process_pkg_list "uninstall.txt" "uninstall"
+if [ "$PACKAGE_STATE_READ" = true ]; then
+    echo "   ═══════════════════════════════════════════"
+    echo "   📦 uninstall.txt (attempt uninstall, else disable)"
+    echo "   ═══════════════════════════════════════════"
+    process_pkg_list "uninstall.txt" "uninstall"
 
-echo "   ═══════════════════════════════════════════"
-echo "   📦 packages.txt (force-stop + disable only)"
-echo "   ═══════════════════════════════════════════"
-process_pkg_list "packages.txt" "disable"
+    echo "   ═══════════════════════════════════════════"
+    echo "   📦 packages.txt (force-stop + disable only)"
+    echo "   ═══════════════════════════════════════════"
+    process_pkg_list "packages.txt" "disable"
+else
+    echo "   ⚠️  Could not read the package list from the phone — no package was removed or disabled."
+    record_failure "read the package list from the phone"
+fi
 
 echo ""
 echo "📋 PACKAGE REMOVAL SUMMARY"
@@ -363,24 +454,30 @@ run_defensive adb shell settings put global ble_scan_always_enabled 0
 # similar lock-screen quick-settings keys; the same pattern (match the
 # model, open the vendor settings activity, dump, toggle) can be extended
 # per phone.
-MOTO_MODEL=$(adb shell getprop ro.product.model 2>/dev/null)
-if [[ "$MOTO_MODEL" =~ [gG]45 ]]; then
+if ! MOTO_MODEL=$(adb shell getprop ro.product.model 2>/dev/null) || [ -z "$MOTO_MODEL" ]; then
+    echo "   ⚠️  Could not read the phone model — control center lock screen access was not checked."
+    record_failure "read the phone model"
+elif [[ "$MOTO_MODEL" =~ [gG]45 ]]; then
     echo ""
     echo "📲 $MOTO_MODEL detected — checking control center lock screen access..."
     if adb shell am start -n com.android.systemui/com.motorola.systemui.prc.settings.PanelViewSettingActivity >/dev/null 2>&1; then
         sleep 0.8
-        # Only trust the dump if it was written just now: a failed dump would
-        # leave a stale /sdcard/ui.xml behind and grep could act on old state.
-        if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 \
-           && PANEL_STATE=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'id/switch_widget[^>]*checked="true"'); then
-            if adb shell input tap 618 1387; then
+        PANEL_STATE=$(read_panel_switch)
+        if [ "$PANEL_STATE" = on ]; then
+            # The tap counts only if the switch then reads as off.
+            if adb shell input tap 618 1387 && sleep 0.8 && [ "$(read_panel_switch)" = off ]; then
                 echo "   ✅ Control center lock screen access was ENABLED — toggled OFF."
             else
-                echo "   ⚠️  Control center lock screen access was ENABLED but the tap failed."
+                echo "   ⚠️  Control center lock screen access was ENABLED and is not confirmed off. Turn it off on"
+                echo "   the phone: Settings → Home & lock screen → Control center."
                 record_failure "turn off control center lock screen access"
             fi
+        elif [ "$PANEL_STATE" = off ]; then
+            echo "   ⏭️  Control center lock screen access already DISABLED — no action taken."
         else
-            echo "   ⏭️  Control center lock screen access already DISABLED or not found — no action taken."
+            echo "   ⚠️  Could not read the control center lock screen switch. Check that it is off on the"
+            echo "   phone: Settings → Home & lock screen → Control center."
+            record_failure "read the control center lock screen switch"
         fi
     else
         echo "   ⚠️  Could not open the control center settings activity — skipping."
@@ -396,9 +493,15 @@ fi
 # Developer options goes first: adb_enabled is switched off last, because
 # adb cannot be reached after that.
 run_defensive adb shell settings put global development_settings_enabled 0
-run_defensive adb shell settings put global adb_enabled 0
+disable_usb_debugging
 
 echo ""
+if [ ${#MANUAL_STEPS[@]} -gt 0 ]; then
+    echo "👉 Still to do by hand:"
+    for step in "${MANUAL_STEPS[@]}"; do
+        echo "   $step"
+    done
+fi
 if [ "$ANY_FAILURE" -eq 1 ]; then
     echo "⚠️  Completed with errors — see the install summary above. Failed steps:"
     for step in "${FAILED_STEPS[@]}"; do
@@ -406,4 +509,4 @@ if [ "$ANY_FAILURE" -eq 1 ]; then
     done
     exit 1
 fi
-echo "🎉 All tasks completed successfully!"
+echo "🎉 No step failed. Finish with the manual step above."
