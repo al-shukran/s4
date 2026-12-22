@@ -27,25 +27,33 @@ Alongside your shares, S4 writes you a short, plain-language **Recovery Guide**.
 
 This matters more than it sounds: your safety plan does not depend on this app surviving, on you being around to explain, or on your family learning any jargon. The note does the explaining.
 
-The app copies this guide for you after every split — but the full text is reproduced here verbatim, so you never have to write it out by hand. Fill in your real values once — `<N>` (total shares), `<T>` (minimum needed), plus the fingerprint shown on S4's split screen — and hand-write the finished guide next to the shares. Leave `<hex>` as it is: whoever recovers the wallet gets that value from the shares, so the guide itself holds no part of the seed. If your wallet uses an extra passphrase, S4 adds one extra paragraph noting that the passphrase is kept separately.
+The app copies this guide for you after every split — but the full text is reproduced here verbatim, so you never have to write it out by hand. Fill in your real values once — `<N>` (total shares), `<T>` (minimum needed), plus the fingerprint shown on S4's split screen — and hand-write the finished guide next to the shares. The guide holds no part of the seed: whoever recovers the wallet gets the hex from the shares and types it into the conversion command when it asks. If your wallet uses an extra passphrase, S4 adds one extra paragraph noting that the passphrase is kept separately.
 
 ```
 RECOVERY GUIDE — keep this with your shares.
 
 This wallet's seed was split into <N> shares; any <T> are needed. The shares are SLIP-39 mnemonic shares (real words, not hex).
 
+Work offline. On a computer with internet, save the web pages iancoleman.io/slip39 and iancoleman.io/bip39 (in the browser: Save As), or download the Python tools:
+   pip download "shamir-mnemonic[cli]==0.3.0" mnemonic==0.21 -d s4-tools
+Copy them to a computer with no network connection and do every step below there. Install the Python tools there with:
+   pip install --no-index --find-links s4-tools "shamir-mnemonic[cli]==0.3.0" mnemonic==0.21
+
 To recover the wallet:
 
-1. Enter <T> shares into a SLIP-39 tool that shows the master secret as hex: the "Combine" section of iancoleman.io/slip39, or the shamir recover command (pip install "shamir-mnemonic[cli]"). Leave the SLIP-39 passphrase empty. If the wallet has a BIP-39 passphrase, use it only in step 4, with the seed words. Do not enter the shares into a wallet or hardware wallet: one that accepts SLIP-39 shares opens a different, empty wallet from them.
+1. Enter <T> shares into a SLIP-39 tool that shows the master secret as hex: the "Combine" section of iancoleman.io/slip39, or the shamir recover command. Leave the SLIP-39 passphrase empty. If the wallet has a BIP-39 passphrase, use it only in steps 4 and 5, with the seed words. Do not enter the shares into a wallet or hardware wallet: one that accepts SLIP-39 shares opens a different, empty wallet from them.
 
 2. The result is 16, 20, 24, 28 or 32 bytes of hex. That value IS the BIP-39 entropy.
 
-3. Convert it to the seed words (16 bytes give 12 words, 20 give 15, 24 give 18, 28 give 21, 32 give 24) at iancoleman.io/bip39 ("Raw Entropy" tab), or with:
-   pip install mnemonic
-   python -c "from mnemonic import Mnemonic; print(Mnemonic('english').to_mnemonic(bytes.fromhex('<hex>')))"
-   (replace <hex> with the hex from step 2)
+3. Convert it to the seed words (16 bytes give 12 words, 20 give 15, 24 give 18, 28 give 21, 32 give 24) at iancoleman.io/bip39 (tick "Show entropy details", paste the hex into "Entropy", click "Hex" and keep Mnemonic Length at "Use Raw Entropy (3 words per 32 bits)"; the words appear under "BIP39 Mnemonic"), or with:
+   python -c "from mnemonic import Mnemonic; print(Mnemonic('english').to_mnemonic(bytes.fromhex(input('hex: '))))"
+   and paste the hex from step 2.
 
-4. Import the 12, 15, 18, 21 or 24 seed words into any BIP-39 wallet — that is the whole wallet. The fingerprint you should see is <fingerprint>.
+4. Check the words with the Python tools (wallets do not show this check). Run:
+   python -c "import hashlib; from mnemonic import Mnemonic; w = ' '.join(input('words: ').split()); print(hashlib.sha256(Mnemonic.to_seed(w, input('passphrase: '))).hexdigest()[:16])"
+   and enter the seed words, then the BIP-39 passphrase (empty if the wallet has none). It must print <fingerprint>, the fingerprint S4 showed. If it prints anything else, a word or the passphrase is wrong.
+
+5. Import the 12, 15, 18, 21 or 24 seed words into any BIP-39 wallet, with the passphrase if it has one.
 
 The BIP-39 and SLIP-39 wordlists are published and frozen in their official specs.
 ```

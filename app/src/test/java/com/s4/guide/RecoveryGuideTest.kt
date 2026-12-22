@@ -41,9 +41,9 @@ class RecoveryGuideTest {
         assertTrue(text.contains("RECOVERY GUIDE — keep this with your shares."))
         assertTrue(text.contains("32 bytes of hex")) // 24 words = 32 bytes
         assertTrue(text.contains("the 24 seed words at iancoleman.io/bip39"))
-        assertTrue(text.contains("bytes.fromhex('<hex>')"))
-        assertTrue(text.contains("replace <hex> with the hex from step 2"))
-        assertTrue(text.contains("The fingerprint you should see is 89c4a8ef."))
+        assertTrue(text.contains("bytes.fromhex(input('hex: '))"))
+        assertTrue(text.contains("paste the hex from step 2"))
+        assertTrue(text.contains("It must print 89c4a8ef, the fingerprint S4 showed."))
     }
 
     @Test
@@ -167,14 +167,14 @@ class RecoveryGuideTest {
     // 33 words and prints the master secret as hex.
     //   iancoleman.io/slip39: iancoleman/slip39 0.0.3, "Combine" section,
     //     read-only "Master Secret" hex field (src/index.html, src/js/index.js).
-    //   shamir recover: trezor/python-shamir-mnemonic shamir_mnemonic/cli.py,
+    //   shamir recover: trezor/python-shamir-mnemonic 0.3.0 shamir_mnemonic/cli.py,
     //     prints "Your master secret is: <hex>"; empty passphrase without -p.
     // Step 1 is pinned word for word: a new tool or wallet name, in any case or
     // spelling, changes this text and fails here until it is checked the same
     // way and added.
     private val step1Checked =
         "shares into a SLIP-39 tool that shows the master secret as hex: the \"Combine\" section of " +
-            "iancoleman.io/slip39, or the shamir recover command (pip install \"shamir-mnemonic[cli]\"). " +
+            "iancoleman.io/slip39, or the shamir recover command. " +
             "Leave the SLIP-39 passphrase empty."
     private val step1NoWallet =
         " Do not enter the shares into a wallet or hardware wallet: one that accepts SLIP-39 shares " +
@@ -193,7 +193,7 @@ class RecoveryGuideTest {
     fun step1_namesOnlyToolsThatPrintTheMasterSecretAsHex() {
         for (words in Bip39.VALID_WORD_COUNTS.sorted()) {
             for (pass in listOf(false, true)) {
-                val note = if (pass) " The BIP-39 passphrase is used only in step 4." else ""
+                val note = if (pass) " The BIP-39 passphrase is used only in steps 4 and 5." else ""
                 assertEquals(
                     "$words words, passphrase=$pass",
                     "Enter 3 $step1Checked$note$step1NoWallet",
@@ -203,7 +203,7 @@ class RecoveryGuideTest {
         }
         assertEquals(
             "generic",
-            "Enter <T> $step1Checked If the wallet has a BIP-39 passphrase, use it only in step 4, with the seed words.$step1NoWallet",
+            "Enter <T> $step1Checked If the wallet has a BIP-39 passphrase, use it only in steps 4 and 5, with the seed words.$step1NoWallet",
             step1(RecoveryGuide.renderGeneric()),
         )
     }
@@ -214,7 +214,7 @@ class RecoveryGuideTest {
             assertTrue("$name: $text", step1(text).contains("Leave the SLIP-39 passphrase empty."))
         }
         for (text in listOf(RecoveryGuide.render(SplitParams(3, 6), 12, "0011aabb", true), RecoveryGuide.renderGeneric())) {
-            assertTrue(text, step1(text).contains("BIP-39 passphrase") && step1(text).contains("only in step 4"))
+            assertTrue(text, step1(text).contains("BIP-39 passphrase") && step1(text).contains("only in steps 4 and 5"))
         }
     }
 
@@ -228,6 +228,128 @@ class RecoveryGuideTest {
         assertEquals(entropy.size, wrong.size)
         assertFalse(entropy.contentEquals(wrong))
         assertTrue(entropy.contentEquals(Slip39.combine(shares.take(3))))
+    }
+
+    // Step 3's iancoleman.io/bip39 controls, read from the page source (v0.5.6,
+    // 2026-12-22): the "Show entropy details" checkbox (class use-entropy), the
+    // "Entropy" field, the "Hex" entropy type and the Mnemonic Length option
+    // "Use Raw Entropy (3 words per 32 bits)"; the words fill "BIP39 Mnemonic".
+    // The page has no "Raw Entropy" tab. Checked in headless Chrome on the saved
+    // page with the network blocked: S4 entropy of every length gives S4's seed
+    // words; a hex value made only of digits is auto-detected as base 10 (other
+    // words) until "Hex" is clicked. Pinned word for word.
+    private val step3Bip39Controls =
+        "at iancoleman.io/bip39 (tick \"Show entropy details\", paste the hex into \"Entropy\", click \"Hex\" and " +
+            "keep Mnemonic Length at \"Use Raw Entropy (3 words per 32 bits)\"; the words appear under \"BIP39 Mnemonic\"), or with:"
+
+    @Test
+    fun step3_namesTheBip39PageControlsWordForWord() {
+        for ((name, text) in allGuides()) {
+            val step3 = text.substringAfter("\n3. ").substringBefore("\n")
+            val words = if (name == "generic") {
+                "the seed words (16 bytes give 12 words, 20 give 15, 24 give 18, 28 give 21, 32 give 24)"
+            } else {
+                "the ${name.substringBefore(" words")} seed words"
+            }
+            assertEquals(name, "Convert it to $words $step3Bip39Controls", step3)
+            assertFalse(name, text.contains("Raw Entropy\" tab"))
+        }
+    }
+
+    // S4-54-05: the guide sends the reader to web pages and pip, so it says to
+    // download on an online computer and do every step on one with no network.
+    // Checked on 2026-12-22 with the network blocked for every command after
+    // the download (macOS sandbox-exec, deny network*): the pip install line
+    // installs shamir-mnemonic 0.3.0, click and mnemonic 0.21 from the
+    // pip download folder; shamir recover and the step 3 and step 4 commands,
+    // run as written, then restore S4 shares of every seed length. Both web
+    // pages load every script inline (no external src), and the bip39 page
+    // itself says to save it for offline use. Pinned word for word.
+    private val offlineChecked =
+        "Work offline. On a computer with internet, save the web pages iancoleman.io/slip39 and iancoleman.io/bip39 " +
+            "(in the browser: Save As), or download the Python tools:\n" +
+            "   pip download \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21 -d s4-tools\n" +
+            "Copy them to a computer with no network connection and do every step below there. " +
+            "Install the Python tools there with:\n" +
+            "   pip install --no-index --find-links s4-tools \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21\n\n"
+
+    @Test
+    fun everyGuide_saysToWorkOfflineBeforeTheSteps() {
+        for ((name, text) in allGuides()) {
+            assertTrue("$name: $text", text.contains(offlineChecked + "To recover the wallet:\n\n"))
+        }
+    }
+
+    // Where else: every pip line in the guide is one of the two checked, pinned
+    // lines, and every Python command reads the secret from the keyboard, so
+    // the hex, the words and the passphrase stay out of the shell history.
+    @Test
+    fun everyCommand_isPinnedAndKeepsSecretsOffTheCommandLine() {
+        val checkedPip = setOf(
+            "pip download \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21 -d s4-tools",
+            "pip install --no-index --find-links s4-tools \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21",
+        )
+        for ((name, text) in allGuides()) {
+            val pip = Regex("pip (install|download)[^\\n]*").findAll(text).map { it.value.trimEnd() }.toList()
+            assertEquals(name, checkedPip, pip.toSet())
+            val python = text.lines().filter { "python" in it && " -c " in it }
+            assertEquals(name, 2, python.size)
+            for (line in python) {
+                assertTrue("$name: $line", "input(" in line)
+                assertFalse("$name: $line", Regex("<[a-z]+>").containsMatchIn(line))
+            }
+        }
+    }
+
+    // S4-54-02: S4's fingerprint is the first 16 hex characters of
+    // SHA-256(BIP-39 seed); no wallet shows it (wallets show the 8-hex BIP-32
+    // master fingerprint, another hash). Step 4 prints the same value with
+    // python-mnemonic. Checked offline on 2026-12-22 for every seed length, with
+    // no passphrase and with a non-ASCII passphrase holding quotes: the command
+    // printed Bip39.fingerprint each time. Pinned word for word.
+    private val checkCommand =
+        "   python -c \"import hashlib; from mnemonic import Mnemonic; w = ' '.join(input('words: ').split()); " +
+            "print(hashlib.sha256(Mnemonic.to_seed(w, input('passphrase: '))).hexdigest()[:16])\"\n"
+
+    private fun step4(enter: String, fingerprint: String) =
+        "Check the words with the Python tools (wallets do not show this check). Run:\n" + checkCommand +
+            "   and enter $enter. It must print $fingerprint, the fingerprint S4 showed. " +
+            "If it prints anything else, a word or the passphrase is wrong."
+
+    private fun step4Of(text: String): String = text.substringAfter("\n4. ").substringBefore("\n\n5. ")
+
+    @Test
+    fun step4_printsS4sFingerprintWithTheNamedTool() {
+        for (words in Bip39.VALID_WORD_COUNTS.sorted()) {
+            assertEquals(
+                step4("the $words seed words, then an empty passphrase", "0011aabb"),
+                step4Of(RecoveryGuide.render(SplitParams(3, 6), words, "0011aabb", false)),
+            )
+            assertEquals(
+                step4("the $words seed words, then the passphrase", "0011aabb"),
+                step4Of(RecoveryGuide.render(SplitParams(3, 6), words, "0011aabb", true)),
+            )
+        }
+        assertEquals(
+            step4("the seed words, then the BIP-39 passphrase (empty if the wallet has none)", "<fingerprint>"),
+            step4Of(RecoveryGuide.renderGeneric()),
+        )
+    }
+
+    @Test
+    fun noGuide_saysAWalletShowsTheFingerprint() {
+        val claim = Regex("(?i)fingerprint you should see|wallet (will )?(show|display)s?[^.]*fingerprint")
+        for ((name, text) in allGuides()) assertFalse("$name: $text", claim.containsMatchIn(text))
+    }
+
+    // The step 4 command and Bip39.fingerprint must stay the same function. The
+    // values below are what the step 4 command printed (python-mnemonic 0.21,
+    // offline) for the BIP-39 test vector "abandon x11 about".
+    @Test
+    fun bip39Fingerprint_equalsWhatTheStep4CommandPrints() {
+        val words = (List(11) { "abandon" } + "about")
+        assertEquals(PY_FP_EMPTY, Bip39.fingerprint(Bip39.deriveSeed(words, "")))
+        assertEquals(PY_FP_TREZOR, Bip39.fingerprint(Bip39.deriveSeed(words, "TREZOR")))
     }
 
     // Where else: user-facing text outside the guide must not send a
@@ -244,5 +366,10 @@ class RecoveryGuideTest {
                 assertFalse("${f.path}:${i + 1}: $line", bad.containsMatchIn(line))
             }
         }
+    }
+
+    private companion object {
+        const val PY_FP_EMPTY = "62a772f85e4be622"
+        const val PY_FP_TREZOR = "c08dda51da02e763"
     }
 }

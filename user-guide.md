@@ -80,7 +80,7 @@ Saved sessions are also listed in **Settings → Saved stamping sessions**, wher
 
 Tap **Recovery Guide** to see a short, plain-language note you hand-write next to your shares. It tells whoever finds them — years later, with no app and no crypto knowledge — exactly how to rebuild the wallet.
 
-Right after a split the guide is already filled in with your exact settings. Opened on its own, it shows a blank template you fill in by hand. The guide holds no part of your seed: its conversion step tells the reader to paste the hex the SLIP-39 tool returns from the shares, so the guide alone cannot rebuild the wallet.
+Right after a split the guide is already filled in with your exact settings. Opened on its own, it shows a blank template you fill in by hand. The guide holds no part of your seed: its conversion step tells the reader to paste the hex the SLIP-39 tool returns from the shares, so the guide alone cannot rebuild the wallet. It tells the reader to download the tools on an online computer and do the recovery on one with no network connection, and step 4 gives a command that prints S4's fingerprint, so the reader can check the words and passphrase before using a wallet. Wallets do not show this fingerprint.
 
 <img src="art/screens/guide/guide-light.png" alt="Recovery Guide" width="320" style="border: 1px solid #aaaaaa; border-radius: 8px;" />
 
