@@ -36,7 +36,6 @@ import com.s4.R
 import com.s4.data.crypto.PinManager
 import com.s4.data.repository.PinLockoutPolicy
 import com.s4.data.repository.PinRepository
-import com.s4.ui.ShieldDialogWindow
 import com.s4.ui.components.ClearAirDialog
 import com.s4.ui.components.ClearAirField
 import com.s4.ui.secretInputSemantics
@@ -112,7 +111,6 @@ fun PinVerifyDialog(
             }
         },
         content = {
-            ShieldDialogWindow()
             if (isLocked) {
                 Text(
                     text = "Too many failed attempts. PIN locked for $remainingSeconds s.",

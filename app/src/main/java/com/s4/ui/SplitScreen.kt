@@ -287,7 +287,6 @@ fun SplitScreen(
                     dismissLabel = stringResource(R.string.cancel),
                     onDismiss = { showResumeDialog = false },
                     content = {
-                        ShieldDialogWindow()
                         ClearAirField(
                             value = resumeCode,
                             onValueChange = { input ->

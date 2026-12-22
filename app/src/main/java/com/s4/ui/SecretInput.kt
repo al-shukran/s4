@@ -77,8 +77,9 @@ fun shieldSecretContent(root: View) {
 }
 
 /**
- * A dialog is its own window, which [shieldSecretContent] on the activity does
- * not cover: call this inside every dialog that has a text field.
+ * A dialog, popup, menu or sheet is its own window, which [shieldSecretContent]
+ * on the activity does not cover: call this in the content of each one.
+ * ClearAirDialog does it for its callers.
  */
 @Composable
 fun ShieldDialogWindow() {

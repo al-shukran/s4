@@ -210,18 +210,49 @@ class SourceGuardsTest {
         assertTrue(text.contains("SystemClock.elapsedRealtime() + CLEAR_AFTER_MS"))
     }
 
-    /** #14: a dialog is its own window, so each one with a text field shields itself. */
-    @Test
-    fun dialogsWithTextFieldsShieldTheirWindow() {
-        val offenders = mainSources.walkTopDown().filter { it.extension == "kt" }
-            .flatMap { file ->
-                val text = file.readText()
-                (calls(text, "AlertDialog") + calls(text, "ClearAirDialog"))
-                    .filter { ("TextField(" in it || "ClearAirField(" in it) && "ShieldDialogWindow()" !in it }
-                    .map { file.name }
+    /**
+     * A call that opens a window of its own: dialogs, popups, menus, sheets,
+     * tooltips, expanded search bars and the modal rail of Compose, the
+     * navigation dialog destination, and the platform's dialogs and popups.
+     */
+    private val windowCall = Regex(
+        """\b(\w*(?:[dD]ialog|Popup|PopupWindow|PopupMenu|DropdownMenu|[bB]ottomSheet|TooltipBox|ModalWideNavigationRail)|""" +
+            """Label|Expanded\w*SearchBar\w*)(?:\.Builder|<[^>]*>)?(?=\(|\s*\{)""",
+    )
+
+    /** The arguments that begin at [start], with the lambda that follows them. */
+    private fun argumentsAndLambda(text: String, start: Int): String {
+        var depth = 0
+        var end = start
+        do {
+            when (text[end++]) {
+                '(', '{' -> depth++
+                ')', '}' -> depth--
             }
-            .toList()
-        assertTrue("Call ShieldDialogWindow() in the dialogs of: $offenders", offenders.isEmpty())
+        } while (depth > 0 || text.substring(end).trimStart().startsWith("{"))
+        return text.substring(start, end)
+    }
+
+    /**
+     * #14, #26: a dialog, popup, menu or sheet is its own window, which the
+     * activity's shield does not cover, so each call that opens one has
+     * ShieldDialogWindow() in its content, with or without a text field. A
+     * composable declared in S4, such as ClearAirDialog, is checked where it
+     * opens the window, not where it is called.
+     */
+    @Test
+    fun everySeparateWindowIsShielded() {
+        val files = mainSources.walkTopDown().filter { it.extension == "kt" }.map { it.name to it.readText() }.toList()
+        val declared = files.flatMap { (_, text) -> Regex("""\bfun (\w+)\(""").findAll(text).map { it.groupValues[1] } }.toSet()
+        val windows = files.flatMap { (name, text) ->
+            windowCall.findAll(text).filter { it.groupValues[1] !in declared }.map { call ->
+                val line = text.substring(0, call.range.first).count { it == '\n' } + 1
+                "$name:$line: ${call.value}" to argumentsAndLambda(text, call.range.last + 1)
+            }
+        }
+        assertTrue("found no call that opens a window", windows.isNotEmpty())
+        val offenders = windows.filter { (_, content) -> "ShieldDialogWindow()" !in content }.map { it.first }
+        assertTrue("Call ShieldDialogWindow() in the content of:\n" + offenders.joinToString("\n"), offenders.isEmpty())
     }
 
     /**

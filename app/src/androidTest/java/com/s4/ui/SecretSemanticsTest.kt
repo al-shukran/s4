@@ -22,6 +22,7 @@ import android.content.Context
 import android.os.Build
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -233,14 +234,16 @@ class SecretSemanticsTest {
     // ── helpers ─────────────────────────────────────────────────────────────
 
     /**
-     * On Android 14+ the window hides itself from services that are not
-     * accessibility tools, the test's own connection included. The secrets
-     * must stay hidden from a tool too, so the mark is lifted here.
+     * On Android 14+ every window, dialogs included, hides itself from services
+     * that are not accessibility tools, the test's own connection included. The
+     * secrets must stay hidden from a tool too, so the mark is lifted here from
+     * the windows that are open.
      */
     private fun showTreeToTheTest() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             composeRule.runOnUiThread {
-                composeRule.activity.window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_NO)
+                WindowInspector.getGlobalWindowViews()
+                    .forEach { it.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_NO) }
             }
         }
         composeRule.waitForIdle()
@@ -267,7 +270,8 @@ class SecretSemanticsTest {
         waitUntil { press(automation.rootInActiveWindow, label) > 0 }
         Thread.sleep(500)
         composeRule.waitForIdle()
-        // A dialog is its own window.
+        // A dialog is its own window, with its own mark.
+        showTreeToTheTest()
         automation.serviceInfo = automation.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
