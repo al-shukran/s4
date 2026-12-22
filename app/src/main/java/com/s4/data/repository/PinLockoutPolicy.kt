@@ -35,4 +35,7 @@ object PinLockoutPolicy {
         val exponent = (attempts - MAX_ATTEMPTS).coerceAtLeast(0)
         return (BASE_LOCKOUT_MS * 2.0.pow(exponent)).toLong().coerceAtMost(MAX_LOCKOUT_MS)
     }
+
+    /** The smallest count whose lockout is [MAX_LOCKOUT_MS]; a stored state that fails its check fails closed here. */
+    val MAX_LOCKOUT_ATTEMPTS: Int = generateSequence(MAX_ATTEMPTS) { it + 1 }.first { lockoutMs(it) == MAX_LOCKOUT_MS }
 }

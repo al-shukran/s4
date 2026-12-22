@@ -115,4 +115,11 @@ class PinLockoutPolicyTest {
         assertEquals(30_000L, PinLockoutPolicy.BASE_LOCKOUT_MS)
         assertEquals(24 * 60 * 60 * 1000L, PinLockoutPolicy.MAX_LOCKOUT_MS)
     }
+
+    @Test
+    fun `fail closed uses the smallest count with the longest lockout`() {
+        assertEquals(17, PinLockoutPolicy.MAX_LOCKOUT_ATTEMPTS)
+        assertEquals(PinLockoutPolicy.MAX_LOCKOUT_MS, PinLockoutPolicy.lockoutMs(PinLockoutPolicy.MAX_LOCKOUT_ATTEMPTS))
+        assertTrue(PinLockoutPolicy.lockoutMs(PinLockoutPolicy.MAX_LOCKOUT_ATTEMPTS - 1) < PinLockoutPolicy.MAX_LOCKOUT_MS)
+    }
 }

@@ -17,6 +17,7 @@
 package com.s4.ui.pin
 
 import com.s4.data.crypto.JvmPrefsCrypto
+import com.s4.data.crypto.JvmThrottleKeys
 import com.s4.data.crypto.PinManager
 import com.s4.data.repository.PinRepository
 import com.s4.testutil.InMemorySharedPreferences
@@ -33,7 +34,7 @@ import org.junit.Test
 class PinChangeModeTest {
 
     private val prefs = InMemorySharedPreferences()
-    private val repository = PinRepository(prefs, JvmPrefsCrypto()) { 0L }
+    private val repository = PinRepository(prefs, JvmPrefsCrypto(), JvmThrottleKeys()) { 0L }
     private val pinManager = PinManager()
 
     private fun setReadablePin(pin: String) {

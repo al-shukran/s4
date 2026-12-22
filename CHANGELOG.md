@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+- The PIN lockout can no longer be reset by deleting its record or putting back an earlier copy of it. A missing, edited or earlier record, or an edited clock record, now locks for 24 hours instead of 30 seconds. The first start after the update converts the existing record once and keeps its count. Limits are in `SECURITY.md`.
+
 ## [0.2.1] - 2026-12-20
 
 ### Security

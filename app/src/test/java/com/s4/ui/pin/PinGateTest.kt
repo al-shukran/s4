@@ -17,6 +17,7 @@
 package com.s4.ui.pin
 
 import com.s4.data.crypto.JvmPrefsCrypto
+import com.s4.data.crypto.JvmThrottleKeys
 import com.s4.data.crypto.PinManager
 import com.s4.data.repository.PinRepository
 import org.junit.Assert.assertEquals
@@ -68,7 +69,7 @@ class PinGateTest {
     }
 
     private val prefs = InMemorySharedPreferences()
-    private val repository = PinRepository(prefs, JvmPrefsCrypto())
+    private val repository = PinRepository(prefs, JvmPrefsCrypto(), JvmThrottleKeys()) { 0L }
 
     @Test
     fun `no configured pin resolves to NoPinConfigured`() {
