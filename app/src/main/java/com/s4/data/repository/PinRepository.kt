@@ -18,7 +18,9 @@ package com.s4.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.s4.data.crypto.KeystoreThrottleKeys
 import com.s4.data.crypto.PrefsCrypto
+import com.s4.data.crypto.ThrottleKeys
 
 /**
  * Facade over PIN credential material and lockout state.
@@ -26,6 +28,7 @@ import com.s4.data.crypto.PrefsCrypto
 class PinRepository(
     private val prefs: SharedPreferences,
     crypto: PrefsCrypto? = null,
+    throttleKeys: ThrottleKeys = KeystoreThrottleKeys(),
     elapsedRealtimeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
     constructor(context: Context) : this(prefs(context))
@@ -39,7 +42,7 @@ class PinRepository(
 
     private val store = ProtectedPrefsStore(prefs, crypto)
     private val clock = MonotonicClock(store, elapsedRealtimeProvider = elapsedRealtimeProvider)
-    private val pinStore = PinStore(prefs, store, clock)
+    private val pinStore = PinStore(prefs, store, clock, throttleKeys)
 
     fun isPinSet(): Boolean = pinStore.isPinSet()
 

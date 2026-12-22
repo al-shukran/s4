@@ -18,6 +18,8 @@ package com.s4.data.repository
 
 import android.content.SharedPreferences
 import com.s4.data.crypto.PinManager
+import com.s4.data.crypto.ThrottleKeys
+import java.security.MessageDigest
 import java.util.Base64
 
 data class PinData(
@@ -51,6 +53,7 @@ internal class PinStore(
     private val prefs: SharedPreferences,
     private val store: ProtectedPrefsStore,
     private val clock: MonotonicClock,
+    private val keys: ThrottleKeys,
 ) {
     companion object {
         private const val KEY_PIN_RECORD = "pin_record"
@@ -62,8 +65,13 @@ internal class PinStore(
         private const val KEY_PIN_ITERATIONS = "pin_iterations"
         private const val KEY_PIN_ALGORITHM = "pin_algorithm"
         // Failed-attempt count and lockout deadline, one protected record
-        // ("attempts:deadline") so an edited value fails its integrity check.
+        // ("t2:slot:attempts:deadline:tag") so an edited value fails its
+        // integrity check. The tag is an HMAC under the [ThrottleKeys] slot,
+        // whose key is replaced on every write, so an earlier record put back
+        // fails it too. Before S4-53-01 the record was "attempts:deadline".
         private const val KEY_PIN_THROTTLE = "pin_throttle"
+        private const val THROTTLE_VERSION = "t2"
+        private const val THROTTLE_FIELDS = 5
 
         // Before the throttle was protected it was stored as plain values.
         // They are not trusted and are deleted on the next write.
@@ -78,9 +86,16 @@ internal class PinStore(
         return prefs.contains(KEY_PIN_HASH) && prefs.contains(KEY_PIN_SALT)
     }
 
+    /**
+     * Saves the PIN record. The throttle record is written in the same commit,
+     * with the count and lockout it had, so a PIN never exists without one.
+     */
     fun savePin(pinHash: ByteArray, salt: ByteArray, iterations: Int, algorithm: String): Boolean {
         val record = buildRecord(pinHash, salt, iterations, algorithm) ?: return false
-        return store.protectedPutAll(listOf(KEY_PIN_RECORD to record))
+        synchronized(lockoutLock) {
+            val throttle = readThrottle() ?: return false
+            return writeThrottle(throttle, listOf(KEY_PIN_RECORD to record))
+        }
     }
 
     /** Clears any stored PIN credential (record + legacy keys). */
@@ -115,11 +130,11 @@ internal class PinStore(
         }
     }
 
-    fun getPinFailedAttempts(): Int = synchronized(lockoutLock) { readThrottle().attempts }
+    fun getPinFailedAttempts(): Int = synchronized(lockoutLock) { readThrottleOrLocked().attempts }
 
     fun incrementPinFailedAttempts(): Int {
         synchronized(lockoutLock) {
-            val current = readThrottle()
+            val current = readThrottle() ?: return PinLockoutPolicy.MAX_LOCKOUT_ATTEMPTS
             val count = current.attempts + 1
             writeThrottle(current.copy(attempts = count))
             return count
@@ -134,7 +149,7 @@ internal class PinStore(
      */
     fun recordFailedPinAttempt(): PinThrottle? {
         synchronized(lockoutLock) {
-            val current = readThrottle()
+            val current = readThrottle() ?: return null
             val count = current.attempts + 1
             val lockoutMs = PinLockoutPolicy.lockoutMs(count)
             val deadline = if (lockoutMs > 0L) clock.now() + lockoutMs else current.lockoutUntil
@@ -143,17 +158,23 @@ internal class PinStore(
         }
     }
 
+    /**
+     * Writes an explicit zero count, never removes the record: a missing record
+     * while a PIN is set reads as tampered. A failed write leaves the earlier
+     * count in place.
+     */
     fun resetPinFailedAttempts(): Boolean {
         synchronized(lockoutLock) {
-            return store.removeProtected(KEY_PIN_THROTTLE, LEGACY_KEY_PIN_FAILED_ATTEMPTS, LEGACY_KEY_PIN_LOCKOUT_UNTIL)
+            return writeThrottle(PinThrottle(0, 0L))
         }
     }
 
-    fun getPinLockoutUntil(): Long = synchronized(lockoutLock) { readThrottle().lockoutUntil }
+    fun getPinLockoutUntil(): Long = synchronized(lockoutLock) { readThrottleOrLocked().lockoutUntil }
 
     fun setPinLockoutUntil(deadline: Long): Boolean {
         synchronized(lockoutLock) {
-            return writeThrottle(readThrottle().copy(lockoutUntil = deadline))
+            val current = readThrottle() ?: return false
+            return writeThrottle(current.copy(lockoutUntil = deadline))
         }
     }
 
@@ -163,19 +184,25 @@ internal class PinStore(
         return (deadline - clock.now()).coerceAtLeast(0L)
     }
 
+    /** The stored state, or the longest lockout (not stored) while the Keystore cannot be used. */
+    private fun readThrottleOrLocked(): PinThrottle = readThrottle() ?: PinThrottle(
+        attempts = PinLockoutPolicy.MAX_LOCKOUT_ATTEMPTS,
+        lockoutUntil = clock.now() + PinLockoutPolicy.MAX_LOCKOUT_MS,
+    )
+
     /**
-     * Reads the throttle state. A record or clock anchor that fails its
-     * integrity check fails closed: the counter is set to the lockout
-     * threshold and a fresh base lockout starts, written back so it holds.
+     * Reads the throttle state, or null when the Keystore cannot be used now.
+     * A record that fails its check, an earlier record put back, a record
+     * missing while a PIN is set, or an edited clock anchor fails closed: the
+     * longest lockout, written back so it holds (S4-53-01, S4-53-02).
      */
-    private fun readThrottle(): PinThrottle {
+    private fun readThrottle(): PinThrottle? {
         clock.now() // surfaces an edited clock anchor before the deadline is trusted
+        val read = readStoredThrottle()
+        if (read == StoredThrottle.Unavailable) return null // the clock's tamper flag waits for the next read
         val clockTampered = clock.consumeTampered()
-        val stored = if (prefs.contains(KEY_PIN_THROTTLE)) {
-            store.readProtectedValueOrNull(KEY_PIN_THROTTLE)?.let(::parseThrottle)
-        } else {
-            PinThrottle(0, 0L)
-        }
+        val stored = (read as? StoredThrottle.Valid)?.throttle
+        if (read is StoredThrottle.Valid && read.migrate) writeThrottle(read.throttle)
         if (stored != null && !clockTampered) {
             // The clock's progress past a deadline is not stored, so after a
             // reboot an old deadline would lock again: clear it once it is seen
@@ -189,28 +216,101 @@ internal class PinStore(
         }
         ProtectedPrefsStore.markTampered()
         val failClosed = PinThrottle(
-            attempts = PinLockoutPolicy.MAX_ATTEMPTS,
-            lockoutUntil = clock.now() + PinLockoutPolicy.lockoutMs(PinLockoutPolicy.MAX_ATTEMPTS),
+            attempts = maxOf(PinLockoutPolicy.MAX_LOCKOUT_ATTEMPTS, stored?.attempts ?: 0),
+            lockoutUntil = clock.now() + PinLockoutPolicy.MAX_LOCKOUT_MS,
         )
         writeThrottle(failClosed)
         return failClosed
     }
 
-    private fun writeThrottle(throttle: PinThrottle): Boolean {
+    private sealed interface StoredThrottle {
+        /** [migrate]: a record from before S4-53-01 (or none), to be written in the current form. */
+        data class Valid(val throttle: PinThrottle, val migrate: Boolean = false) : StoredThrottle
+        data object Invalid : StoredThrottle
+        data object Unavailable : StoredThrottle
+    }
+
+    private fun readStoredThrottle(): StoredThrottle {
+        // No throttle key yet means no record in the current form was ever
+        // written: a new install, or one from before S4-53-01, read once as is.
+        val hasKey = try {
+            keys.exists(0) || keys.exists(1)
+        } catch (e: Exception) {
+            return StoredThrottle.Unavailable
+        }
+        val value = when (val read = store.readProtected(KEY_PIN_THROTTLE)) {
+            is ProtectedPrefsStore.ProtectedRead.Value -> read.value
+            ProtectedPrefsStore.ProtectedRead.Unavailable -> return StoredThrottle.Unavailable
+            ProtectedPrefsStore.ProtectedRead.Invalid -> return StoredThrottle.Invalid
+            // Without a PIN there is nothing to guess; with one, a missing
+            // record is never a legitimate state once a key exists.
+            null -> return when {
+                !isPinSet() -> StoredThrottle.Valid(PinThrottle(0, 0L))
+                !hasKey -> StoredThrottle.Valid(PinThrottle(0, 0L), migrate = true)
+                else -> StoredThrottle.Invalid
+            }
+        }
+        val parts = value.split(':')
+        if (parts.size == 2) {
+            val earlier = parseThrottle(parts[0], parts[1])
+            return if (earlier != null && !hasKey) StoredThrottle.Valid(earlier, migrate = true) else StoredThrottle.Invalid
+        }
+        if (parts.size != THROTTLE_FIELDS || parts[0] != THROTTLE_VERSION) return StoredThrottle.Invalid
+        val slot = parts[1].toIntOrNull()?.takeIf { it == 0 || it == 1 } ?: return StoredThrottle.Invalid
+        val throttle = parseThrottle(parts[2], parts[3]) ?: return StoredThrottle.Invalid
+        val tag = runCatching { Base64.getDecoder().decode(parts[4]) }.getOrNull() ?: return StoredThrottle.Invalid
+        val expected = try {
+            keys.mac(slot, tagInput(slot, throttle))
+        } catch (e: Exception) {
+            return StoredThrottle.Unavailable
+        } ?: return StoredThrottle.Invalid
+        return if (MessageDigest.isEqual(expected, tag)) StoredThrottle.Valid(throttle) else StoredThrottle.Invalid
+    }
+
+    /**
+     * Writes [throttle], with [extra] values in the same commit, tagged under a
+     * new key in the slot the stored record does not use; the old slot's key is
+     * deleted only after the commit, so a failed write leaves the stored record
+     * valid. Returns false when nothing was written.
+     */
+    private fun writeThrottle(throttle: PinThrottle, extra: List<Pair<String, String>> = emptyList()): Boolean {
         if (throttle.lockoutUntil > 0L && !clock.persistNow()) return false
-        if (!store.protectedPutString(KEY_PIN_THROTTLE, "${throttle.attempts}:${throttle.lockoutUntil}")) return false
+        val slot = if (storedSlot() == 0) 1 else 0
+        val tag = try {
+            keys.regenerate(slot)
+            keys.mac(slot, tagInput(slot, throttle))
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        val value = listOf(
+            THROTTLE_VERSION,
+            slot.toString(),
+            throttle.attempts.toString(),
+            throttle.lockoutUntil.toString(),
+            Base64.getEncoder().encodeToString(tag),
+        ).joinToString(":")
+        if (!store.protectedPutAll(extra + (KEY_PIN_THROTTLE to value))) return false
+        runCatching { keys.delete(1 - slot) }
         if (prefs.contains(LEGACY_KEY_PIN_FAILED_ATTEMPTS) || prefs.contains(LEGACY_KEY_PIN_LOCKOUT_UNTIL)) {
             store.removeProtected(LEGACY_KEY_PIN_FAILED_ATTEMPTS, LEGACY_KEY_PIN_LOCKOUT_UNTIL)
         }
         return true
     }
 
-    private fun parseThrottle(value: String): PinThrottle? {
-        val parts = value.split(':')
-        if (parts.size != 2) return null
-        val attempts = parts[0].toIntOrNull()?.takeIf { it >= 0 } ?: return null
-        val deadline = parts[1].toLongOrNull()?.takeIf { it >= 0L } ?: return null
-        return PinThrottle(attempts, deadline)
+    /** The slot of the stored record in the current form, or null. */
+    private fun storedSlot(): Int? {
+        val value = (store.readProtected(KEY_PIN_THROTTLE) as? ProtectedPrefsStore.ProtectedRead.Value)?.value
+        val parts = value?.split(':') ?: return null
+        return if (parts.size == THROTTLE_FIELDS && parts[0] == THROTTLE_VERSION) parts[1].toIntOrNull() else null
+    }
+
+    private fun tagInput(slot: Int, throttle: PinThrottle): ByteArray =
+        "$KEY_PIN_THROTTLE:$THROTTLE_VERSION:$slot:${throttle.attempts}:${throttle.lockoutUntil}".toByteArray(Charsets.UTF_8)
+
+    private fun parseThrottle(attempts: String, deadline: String): PinThrottle? {
+        val count = attempts.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+        val until = deadline.toLongOrNull()?.takeIf { it >= 0L } ?: return null
+        return PinThrottle(count, until)
     }
 
     private fun buildRecord(pinHash: ByteArray, salt: ByteArray, iterations: Int, algorithm: String): String? {

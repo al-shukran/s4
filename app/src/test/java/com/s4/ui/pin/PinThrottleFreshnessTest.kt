@@ -1,0 +1,277 @@
+/*
+ * Copyright (C) 2026 The S4 project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.s4.ui.pin
+
+import com.s4.data.crypto.JvmPrefsCrypto
+import com.s4.data.crypto.JvmThrottleKeys
+import com.s4.data.crypto.PinManager
+import com.s4.data.repository.PinLockoutPolicy
+import com.s4.data.repository.PinRepository
+import com.s4.data.repository.ProtectedPrefsStore
+import com.s4.testutil.InMemorySharedPreferences
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * S4-53-01 and S4-53-02: with write access to the prefs file only (no use of
+ * the app's Keystore keys), deleting, replaying or editing the stored throttle
+ * state never lowers the lockout, and fail closed means the longest lockout.
+ */
+class PinThrottleFreshnessTest {
+
+    private val prefs = InMemorySharedPreferences()
+    private val crypto = JvmPrefsCrypto()
+    private var elapsed = 1_000L
+    private var checks = 0
+    private val wrong: (String, ByteArray, ByteArray, Int, String) -> Boolean = { _, _, _, _, _ -> checks++; false }
+
+    private var keys = JvmThrottleKeys()
+
+    private fun repo() = PinRepository(prefs, crypto, keys) { elapsed }
+
+    @Before
+    fun setUp() {
+        ProtectedPrefsStore.consumeProcessTamperFlag()
+        val pm = PinManager(iterations = 1)
+        val salt = pm.generateSalt()
+        assertTrue(repo().savePin(pm.hashPin("135790", salt, 1), salt, 1, PinManager.DEFAULT_ALGORITHM))
+    }
+
+    /** Submits wrong PINs, waiting out every lockout, until [attempts] failures are stored. */
+    private fun failUntil(r: PinRepository, attempts: Int) {
+        while (r.getPinFailedAttempts() < attempts) {
+            val left = r.getPinLockoutRemainingMs()
+            if (left > 0) elapsed += left + 1
+            submitPinAttempt(r, wrong, "000000")
+        }
+    }
+
+    private fun assertLongestLockout(r: PinRepository) {
+        assertTrue(
+            "lockout must be the longest one, was ${r.getPinLockoutRemainingMs()} ms",
+            r.getPinLockoutRemainingMs() >= PinLockoutPolicy.MAX_LOCKOUT_MS - 1_000L,
+        )
+    }
+
+    @Test
+    fun `a deleted throttle record keeps the lockout and no PIN is checked`() {
+        failUntil(repo(), 20)
+        prefs.edit().remove("pin_throttle").commit()
+
+        val restarted = repo()
+        checks = 0
+        val result = submitPinAttempt(restarted, wrong, "000001")
+
+        assertEquals(AuthPinSubmitDecision.Locked, result.decision)
+        assertEquals("no PIN may be checked", 0, checks)
+        assertLongestLockout(restarted)
+    }
+
+    @Test
+    fun `an older throttle record put back keeps the lockout`() {
+        val r = repo()
+        failUntil(r, 1)
+        val afterOne = prefs.getString("pin_throttle", null)!!
+        failUntil(r, 20)
+        prefs.edit().putString("pin_throttle", afterOne).commit()
+
+        val restarted = repo()
+        checks = 0
+        val result = submitPinAttempt(restarted, wrong, "000001")
+
+        assertEquals(AuthPinSubmitDecision.Locked, result.decision)
+        assertEquals(0, checks)
+        assertTrue(restarted.getPinFailedAttempts() >= 17)
+        assertLongestLockout(restarted)
+    }
+
+    @Test
+    fun `the record of a cleared counter put back after new failures keeps the lockout`() {
+        val r = repo()
+        val pm = PinManager(iterations = 1)
+        val right: (String, ByteArray, ByteArray, Int, String) -> Boolean = { p, s, h, i, a -> pm.verifyPin(p, s, h, i, a) }
+        assertEquals(AuthPinSubmitDecision.Unlock, submitPinAttempt(r, right, "135790").decision)
+        val cleared = prefs.getString("pin_throttle", null)
+        failUntil(r, 20)
+        if (cleared == null) prefs.edit().remove("pin_throttle").commit() else prefs.edit().putString("pin_throttle", cleared).commit()
+
+        val restarted = repo()
+        assertEquals(AuthPinSubmitDecision.Locked, submitPinAttempt(restarted, wrong, "000001").decision)
+        assertLongestLockout(restarted)
+    }
+
+    @Test
+    fun `an edited throttle record fails closed at the longest lockout`() {
+        failUntil(repo(), 20)
+        prefs.edit().putString("pin_throttle", "enc:AAAA:BBBB:CCCC").commit()
+
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `an edited clock anchor fails closed at the longest lockout`() {
+        failUntil(repo(), 20)
+        prefs.edit().putString("monotonic_clock", "enc:AAAA:BBBB:CCCC").commit()
+
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `an older clock anchor put back never shortens the lockout`() {
+        val r = repo()
+        failUntil(r, PinLockoutPolicy.MAX_ATTEMPTS)
+        val anchor = prefs.getString("monotonic_clock", null)!!
+        failUntil(r, 20)
+        val before = r.getPinLockoutRemainingMs()
+        prefs.edit().putString("monotonic_clock", anchor).commit()
+
+        assertTrue(repo().getPinLockoutRemainingMs() >= before)
+    }
+
+    @Test
+    fun `deleting the throttle record after each lockout gives no more PIN checks than waiting`() {
+        fun checksInOneDay(attack: Boolean): Int {
+            checks = 0
+            val end = elapsed + 24L * 3_600_000L
+            var r = repo()
+            while (elapsed < end && checks < 10_000) {
+                val left = r.getPinLockoutRemainingMs()
+                if (left > 0) {
+                    if (attack) {
+                        prefs.edit().remove("pin_throttle").commit()
+                        r = repo()
+                    }
+                    elapsed += if (attack) 690 else left
+                    continue
+                }
+                submitPinAttempt(r, wrong, "000000")
+                elapsed += 690
+            }
+            return checks
+        }
+        val honest = checksInOneDay(attack = false)
+        val attack = checksInOneDay(attack = true)
+
+        assertTrue("attack gave $attack checks, waiting gave $honest", attack <= honest)
+    }
+
+    // --- the honest owner is never locked out ---
+
+    private val right: (String, ByteArray, ByteArray, Int, String) -> Boolean = { p, s, h, i, a ->
+        PinManager(iterations = 1).verifyPin(p, s, h, i, a)
+    }
+
+    private fun assertOpen(r: PinRepository) {
+        assertEquals(0, r.getPinFailedAttempts())
+        assertEquals(0L, r.getPinLockoutRemainingMs())
+        assertFalse("nothing may read as tampered", ProtectedPrefsStore.consumeProcessTamperFlag())
+    }
+
+    @Test
+    fun `setup and a correct PIN write an explicit cleared record`() {
+        assertTrue("setup writes the record", prefs.contains("pin_throttle"))
+        assertOpen(repo())
+
+        val r = repo()
+        failUntil(r, 3)
+        assertEquals(AuthPinSubmitDecision.Unlock, submitPinAttempt(r, right, "135790").decision)
+
+        assertTrue("a correct PIN writes the record", prefs.contains("pin_throttle"))
+        assertOpen(repo())
+        assertEquals(AuthPinSubmitDecision.IncorrectPin, submitPinAttempt(repo(), wrong, "000000").decision)
+    }
+
+    /** An install from before S4-53-01: the PIN record, [throttle] in the old form or none, no throttle key. */
+    private fun oldInstall(throttle: String?): PinRepository {
+        prefs.edit().remove("pin_throttle").commit()
+        if (throttle != null) ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_throttle", throttle)
+        keys = JvmThrottleKeys()
+        return repo()
+    }
+
+    @Test
+    fun `an install from before the fix with no throttle record is not locked and is migrated`() {
+        val r = oldInstall(null)
+
+        assertOpen(r)
+        assertTrue("the record is written in the current form", keys.exists(0) || keys.exists(1))
+        assertOpen(repo())
+        assertEquals(AuthPinSubmitDecision.IncorrectPin, submitPinAttempt(repo(), wrong, "000000").decision)
+    }
+
+    @Test
+    fun `an install from before the fix keeps its count and lockout`() {
+        assertEquals(3, oldInstall("3:0").getPinFailedAttempts())
+        assertFalse(ProtectedPrefsStore.consumeProcessTamperFlag())
+
+        val deadline = repo().getMonotonicNow() + 600_000L
+        val locked = oldInstall("9:$deadline")
+        assertEquals(9, locked.getPinFailedAttempts())
+        assertEquals(600_000L, locked.getPinLockoutRemainingMs())
+        assertFalse(ProtectedPrefsStore.consumeProcessTamperFlag())
+    }
+
+    @Test
+    fun `the record from before the fix put back after the migration fails closed`() {
+        oldInstall(null)
+        failUntil(repo(), 20)
+        ProtectedPrefsStore(prefs, crypto).protectedPutString("pin_throttle", "0:0")
+
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `an unusable Keystore locks for now without writing or reading as tampered`() {
+        val r = repo()
+        failUntil(r, 2)
+        val stored = prefs.getString("pin_throttle", null)
+        keys.unavailable = true
+
+        assertLongestLockout(repo())
+        assertEquals(AuthPinSubmitDecision.Locked, submitPinAttempt(repo(), wrong, "000000").decision)
+        assertEquals("nothing is written", stored, prefs.getString("pin_throttle", null))
+        assertFalse(ProtectedPrefsStore.consumeProcessTamperFlag())
+
+        keys.unavailable = false
+        assertEquals(2, repo().getPinFailedAttempts())
+        assertEquals(0L, repo().getPinLockoutRemainingMs())
+    }
+
+    @Test
+    fun `a failed write after a correct PIN leaves a valid record`() {
+        val r = repo()
+        failUntil(r, 2)
+        prefs.failingCommits = setOf(prefs.commits + 1)
+
+        assertFalse(r.resetPinFailedAttempts())
+        ProtectedPrefsStore.consumeProcessTamperFlag() // a failed commit latches it
+        assertTrue(prefs.contains("pin_throttle"))
+        assertTrue(repo().getPinFailedAttempts() <= 2)
+        assertFalse("the record left behind reads as valid", ProtectedPrefsStore.consumeProcessTamperFlag())
+    }
+
+    @Test
+    fun `no PIN set with a throttle key and no record is not locked`() {
+        // A first setup whose commit did not reach the disk leaves only the key.
+        prefs.edit().remove("pin_record").remove("pin_throttle").commit()
+
+        assertOpen(repo())
+    }
+}

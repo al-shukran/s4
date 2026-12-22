@@ -17,6 +17,7 @@
 package com.s4.data.repository
 
 import com.s4.data.crypto.JvmPrefsCrypto
+import com.s4.data.crypto.JvmThrottleKeys
 import com.s4.data.crypto.PinManager
 import com.s4.data.crypto.PrefsCrypto
 import com.s4.testutil.InMemorySharedPreferences
@@ -35,6 +36,7 @@ class PinStoreTest {
     private lateinit var store: ProtectedPrefsStore
     private lateinit var clock: MonotonicClock
     private lateinit var pinStore: PinStore
+    private val keys = JvmThrottleKeys()
 
     @Before
     fun setUp() {
@@ -44,7 +46,7 @@ class PinStoreTest {
         prefs = InMemorySharedPreferences()
         store = ProtectedPrefsStore(prefs, JvmPrefsCrypto())
         clock = MonotonicClock(store) { 0L }
-        pinStore = PinStore(prefs, store, clock)
+        pinStore = PinStore(prefs, store, clock, keys)
     }
 
     // A store whose keystore-backed crypto acquisition deterministically yields
@@ -188,7 +190,7 @@ class PinStoreTest {
         val salt = byteArrayOf(5, 6, 7, 8)
         pinStore.savePin(hash, salt, 1000, PinManager.DEFAULT_ALGORITHM)
 
-        val reloaded = PinStore(prefs, ProtectedPrefsStore(prefs, JvmPrefsCrypto()), clock)
+        val reloaded = PinStore(prefs, ProtectedPrefsStore(prefs, JvmPrefsCrypto()), clock, keys)
 
         assertTrue(reloaded.isPinSet())
         val pinData = reloaded.getPinData()
@@ -259,7 +261,7 @@ class PinStoreTest {
         // readable and set — the owner is never left unarmed or locked out.
         pinStore.savePin(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), 1000, PinManager.DEFAULT_ALGORITHM)
 
-        val failingStore = PinStore(prefs, ProtectedPrefsStore(prefs, EncryptThrowingButReadableCrypto()), clock)
+        val failingStore = PinStore(prefs, ProtectedPrefsStore(prefs, EncryptThrowingButReadableCrypto()), clock, keys)
         val refused = failingStore.savePin(byteArrayOf(9, 9, 9, 9), byteArrayOf(8, 8, 8, 8), 2000, PinManager.DEFAULT_ALGORITHM)
 
         assertFalse("a refused write must report failure", refused)
@@ -274,7 +276,7 @@ class PinStoreTest {
     @Test
     fun `savePin returns false when crypto is unavailable and persists nothing`() {
         val noCryptoStore = storeWithoutCrypto()
-        val noCrypto = PinStore(prefs, noCryptoStore, clock)
+        val noCrypto = PinStore(prefs, noCryptoStore, clock, keys)
 
         val result = noCrypto.savePin(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), 1000, PinManager.DEFAULT_ALGORITHM)
 
@@ -291,7 +293,8 @@ class PinStoreTest {
         val failingStore = PinStore(
             commitFailingPrefs,
             protectedStore,
-            MonotonicClock(protectedStore) { 0L }
+            MonotonicClock(protectedStore) { 0L },
+            keys,
         )
 
         val result = failingStore.savePin(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), 1000, PinManager.DEFAULT_ALGORITHM)
@@ -555,8 +558,8 @@ class PinStoreTest {
         // An edit cannot carry a valid MAC, so it must not read as a reset.
         prefs.edit().putString("pin_throttle", "enc:AAAA:BBBB:CCCC").commit()
 
-        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, pinStore.getPinFailedAttempts())
-        assertTrue("a tampered throttle must lock", pinStore.getPinLockoutRemainingMs() > 0L)
+        assertEquals(PinLockoutPolicy.MAX_LOCKOUT_ATTEMPTS, pinStore.getPinFailedAttempts())
+        assertEquals("fail closed is the longest lockout (S4-53-02)", PinLockoutPolicy.MAX_LOCKOUT_MS, pinStore.getPinLockoutRemainingMs())
         assertTrue("a tampered throttle must latch the tamper flag", store.consumeTamperFlag())
     }
 
@@ -567,7 +570,7 @@ class PinStoreTest {
         // Raising the anchor would make the deadline look passed.
         prefs.edit().putString("monotonic_clock", "enc:AAAA:BBBB:CCCC").commit()
 
-        val reloaded = PinStore(prefs, store, MonotonicClock(store) { 0L })
+        val reloaded = PinStore(prefs, store, MonotonicClock(store) { 0L }, keys)
         assertTrue("an edited anchor must not end the lockout", reloaded.getPinLockoutRemainingMs() > 0L)
         assertTrue(reloaded.getPinFailedAttempts() >= PinLockoutPolicy.MAX_ATTEMPTS)
         assertTrue(store.consumeTamperFlag())
@@ -581,9 +584,9 @@ class PinStoreTest {
         // instead of being read as it is stored.
         prefs.edit().putString("monotonic_clock", "enc:AAAA:BBBB:CCCC").commit()
 
-        val reloaded = PinStore(prefs, store, MonotonicClock(store) { 0L })
-        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, reloaded.getPinFailedAttempts())
-        assertTrue("an edited anchor must lock", reloaded.getPinLockoutRemainingMs() > 0L)
+        val reloaded = PinStore(prefs, store, MonotonicClock(store) { 0L }, keys)
+        assertEquals(PinLockoutPolicy.MAX_LOCKOUT_ATTEMPTS, reloaded.getPinFailedAttempts())
+        assertEquals("fail closed is the longest lockout (S4-53-02)", PinLockoutPolicy.MAX_LOCKOUT_MS, reloaded.getPinLockoutRemainingMs())
         assertTrue(store.consumeTamperFlag())
     }
 
@@ -607,7 +610,7 @@ class PinStoreTest {
 
         assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, locked.attempts)
         assertEquals(PinLockoutPolicy.lockoutMs(PinLockoutPolicy.MAX_ATTEMPTS), locked.lockoutUntil)
-        val reloaded = PinStore(prefs, ProtectedPrefsStore(prefs, JvmPrefsCrypto()), MonotonicClock(store) { 0L })
+        val reloaded = PinStore(prefs, ProtectedPrefsStore(prefs, JvmPrefsCrypto()), MonotonicClock(store) { 0L }, keys)
         assertEquals(locked.attempts, reloaded.getPinFailedAttempts())
         assertEquals(locked.lockoutUntil, reloaded.getPinLockoutUntil())
     }
@@ -615,13 +618,13 @@ class PinStoreTest {
     @Test
     fun `a lockout seen to have passed does not lock again after a reboot`() {
         var elapsed = 1_000L
-        val running = PinStore(prefs, store, MonotonicClock(store) { elapsed })
+        val running = PinStore(prefs, store, MonotonicClock(store) { elapsed }, keys)
         repeat(PinLockoutPolicy.MAX_ATTEMPTS) { running.recordFailedPinAttempt() }
         elapsed += PinLockoutPolicy.lockoutMs(PinLockoutPolicy.MAX_ATTEMPTS) + 1_000L
         assertEquals(0L, running.getPinLockoutRemainingMs())
 
         elapsed = 500L // reboot: elapsed realtime starts again
-        val rebooted = PinStore(prefs, store, MonotonicClock(store) { elapsed })
+        val rebooted = PinStore(prefs, store, MonotonicClock(store) { elapsed }, keys)
 
         assertEquals(0L, rebooted.getPinLockoutRemainingMs())
         assertEquals("the count stays, so the next lockout grows", PinLockoutPolicy.MAX_ATTEMPTS, rebooted.getPinFailedAttempts())
