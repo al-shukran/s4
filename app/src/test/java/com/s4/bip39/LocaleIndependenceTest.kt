@@ -18,6 +18,7 @@ package com.s4.bip39
 
 import com.s4.crypto.Slip39Wordlist
 import com.s4.data.session.SessionCodeGenerator
+import com.s4.ui.SeedEntry
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -54,10 +55,20 @@ class LocaleIndependenceTest {
 
     @Test
     fun seedDerivationIgnoresTheLocale() {
-        val words = "ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABOUT".split(" ")
+        // Upper case words that contain I: a locale-aware lowercase changes them under tr-TR.
+        val words = "LEGAL WINNER THANK YEAR WAVE SAUSAGE WORTH USEFUL LEGAL WINNER THANK YELLOW".split(" ")
         val turkish = Bip39.deriveSeed(words, "")
         Locale.setDefault(Locale.ROOT)
         assertArrayEquals(Bip39.deriveSeed(words, ""), turkish)
+    }
+
+    @Test
+    fun seedEntryLowercasesWordsIgnoringTheLocale() {
+        val typed = "LEGAL WINNER THANK YEAR WAVE SAUSAGE WORTH USEFUL LEGAL WINNER THANK YELLOW"
+        assertEquals(
+            listOf("legal", "winner", "thank", "year", "wave", "sausage", "worth", "useful", "legal", "winner", "thank", "yellow"),
+            SeedEntry().commit(typed).words,
+        )
     }
 
     @Test

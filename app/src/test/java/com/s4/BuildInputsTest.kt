@@ -112,4 +112,109 @@ class BuildInputsTest {
         assertTrue("pinned release certificate SHA-256", Regex("^[0-9a-f]{64}$").matches(cert))
         assertTrue(File(root, "tools/release/verify-release.sh").canExecute())
     }
+
+    private val releaseKey: String
+        get() = File(root, "tools/release/signing-cert.sha256").readText().trim()
+
+    private fun signers(vararg digests: String): String =
+        digests.mapIndexed { i, d -> "echo \"Signer #${i + 1} certificate SHA-256 digest: $d\"" }.joinToString("\n")
+
+    /**
+     * Runs verify-release.sh on a fake APK. The stub aapt reports one allowed
+     * permission and the manifest commit given (none when null); the stub
+     * apksigner runs [apksigner] as its shell body.
+     */
+    private fun runVerify(commit: String?, apksigner: String): String {
+        val tools = java.nio.file.Files.createTempDirectory(File(root, "build").apply { mkdirs() }.toPath(), "build-tools").toFile()
+        try {
+            val commitXml = if (commit == null) "" else
+                "    A: android:name(0x01010003)=\"com.s4.source_commit\" (Raw: \"com.s4.source_commit\")\n" +
+                    "    A: android:value(0x01010024)=\"$commit\" (Raw: \"$commit\")\n"
+            File(tools, "aapt").apply {
+                writeText(
+                    "#!/bin/sh\n" +
+                        "if [ \"\$2\" = permissions ]; then\n" +
+                        "  echo \"uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'\"\n" +
+                        "else\n" +
+                        "  cat <<'XML'\n" + commitXml + "XML\n" +
+                        "fi\n",
+                )
+                setExecutable(true)
+            }
+            File(tools, "apksigner").apply {
+                writeText("#!/bin/sh\n$apksigner\n")
+                setExecutable(true)
+            }
+            val process = ProcessBuilder("bash", File(root, "tools/release/verify-release.sh").path, "app.apk", tools.path)
+                .redirectErrorStream(true).start()
+            return process.inputStream.bufferedReader().readText()
+        } finally {
+            tools.deleteRecursively()
+        }
+    }
+
+    /** #25: an APK whose signature does not verify is rejected. */
+    @Test
+    fun releaseCheckRejectsAnUnverifiedSignature() {
+        val output = runVerify(commit = null, apksigner = "exit 1")
+        assertTrue("an APK whose signature does not verify must fail:\n$output", "the APK signature does not verify" in output)
+    }
+
+    /** #25: the only signer must be the S4 release key. */
+    @Test
+    fun releaseCheckRejectsAnotherSigner() {
+        val output = runVerify(commit = null, apksigner = signers("ab".repeat(32)))
+        assertTrue("a signer other than the S4 release key must fail:\n$output", "is not the S4 release key" in output)
+    }
+
+    /** #25: an APK with two signers is rejected. */
+    @Test
+    fun releaseCheckRejectsSeveralSigners() {
+        val output = runVerify(commit = null, apksigner = signers(releaseKey, "ab".repeat(32)))
+        assertTrue("an APK with two signers must fail:\n$output", "expected exactly one signer" in output)
+    }
+
+    /** #30: an APK that names no source commit is rejected. */
+    @Test
+    fun releaseCheckRejectsAnApkWithoutSourceCommit() {
+        val output = runVerify(commit = null, apksigner = signers(releaseKey))
+        assertTrue("an APK that names no commit must fail:\n$output", "names no source commit" in output)
+    }
+
+    /** #30: an APK built from another commit than the checkout is rejected. */
+    @Test
+    fun releaseCheckRejectsAnotherCommit() {
+        val output = runVerify(commit = "0".repeat(40), apksigner = signers(releaseKey))
+        assertTrue("an APK built from another commit must fail:\n$output", "was built from" in output)
+    }
+
+    /** #25, #30: the release workflow runs the check on the APK before it publishes. */
+    @Test
+    fun releaseWorkflowRunsTheCheck() {
+        val workflow = File(root, ".github/workflows/release.yml").readText()
+        assertTrue(
+            "release.yml must run verify-release.sh on the APK",
+            workflow.contains("tools/release/verify-release.sh \"\$apk\""),
+        )
+    }
+
+    /** #30: the release workflow compares the signer with the previous release's signer. */
+    @Test
+    fun releaseWorkflowComparesTheSignerWithThePreviousRelease() {
+        val workflow = File(root, ".github/workflows/release.yml").readText()
+        assertTrue(
+            "release.yml must compare the signer with the previous release",
+            workflow.contains("[[ -n \"\$old\" && \"\$old\" == \"\$new\" ]]"),
+        )
+    }
+
+    /** #30: the APK's source commit is the checkout's commit, set from the build. */
+    @Test
+    fun apkCommitIsSetFromTheBuild() {
+        val gradle = File(root, "app/build.gradle.kts").readText()
+        assertTrue(
+            "app/build.gradle.kts must set the sourceCommit placeholder from the checkout",
+            gradle.contains("manifestPlaceholders[\"sourceCommit\"] = sourceCommit.get()"),
+        )
+    }
 }

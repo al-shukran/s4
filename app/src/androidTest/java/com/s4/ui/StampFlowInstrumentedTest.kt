@@ -36,6 +36,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -556,6 +557,41 @@ class StampFlowInstrumentedTest {
             session = ViewModelProvider(composeRule.activity)[SplitViewModel::class.java].session.value
         }
         assertNull("#27: Back must drop the split like Done", session)
+    }
+
+    @Test
+    fun doneOnSplitResults_dropsTheSplit() {
+        composeRule.onNodeWithTag("seedInput").performTextReplacement(mnemonic24)
+        composeRule.onNodeWithTag("confirmButton").performScrollTo().assertIsEnabled().performClick()
+        waitForText("Seed shares", substring = true)
+
+        composeRule.onNodeWithText("Done").performScrollTo().performClick()
+        waitForText("Split a wallet", substring = true)
+
+        var session: SplitSession? = null
+        composeRule.runOnUiThread {
+            session = ViewModelProvider(composeRule.activity)[SplitViewModel::class.java].session.value
+        }
+        assertNull("#27: Done must drop the split like Back", session)
+    }
+
+    @Test
+    fun backFromRecoveryGuide_dropsTheSplit() {
+        composeRule.onNodeWithTag("seedInput").performTextReplacement(mnemonic24)
+        composeRule.onNodeWithTag("confirmButton").performScrollTo().assertIsEnabled().performClick()
+        waitForText("Seed shares", substring = true)
+
+        composeRule.onNodeWithText("Recovery Guide").performScrollTo().performClick()
+        composeRule.waitUntil(15_000) { composeRule.onAllNodesWithTag("guideText").fetchSemanticsNodes().isNotEmpty() }
+
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitUntil(15_000) { composeRule.onAllNodesWithTag("guideText").fetchSemanticsNodes().isEmpty() }
+
+        var session: SplitSession? = null
+        composeRule.runOnUiThread {
+            session = ViewModelProvider(composeRule.activity)[SplitViewModel::class.java].session.value
+        }
+        assertNull("Back from the Recovery Guide must drop the split (#27)", session)
     }
 
     @Test

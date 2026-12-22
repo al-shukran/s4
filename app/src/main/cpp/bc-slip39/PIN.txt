@@ -8,31 +8,44 @@ Pinned commits (verify vectors against these in Phase 2):
   bc-shamir        cc574cebb6cc201168df42fb09dfa4d99442c548   (master)
   bc-crypto-base   b390df8b986944a13cccdde758f4e567fb408d56   (master)
 
-bc-slip39 is deprecated upstream (BC now pushes bc-sskr); we vendor it pinned
+bc-slip39 is deprecated upstream (BC now pushes bc-sskr); it is vendored pinned
 because it targets bc-shamir's split_secret/recover_secret API and verifies
 cleanly against the trezor SLIP-39 vectors.
 
-Local changes, per file, against the pinned commits (checked with a diff of
-each vendored file against its upstream file):
+Local changes, per file, against the pinned commits. Each vendored file was
+compared line by line with its upstream file (src/ at the pinned commit); a
+file not named below is identical to upstream apart from the final newline.
 
   bc-shamir
-    shamir.c: memzero of the random buffer and of the recovered secret (#19);
+    shamir.c: memzero of the HMAC output in create_digest (line 36) and of the
+      recovered secret when the digest check fails (line 170) (#19);
       uint32_t loop counters (code-scanning alerts 1-2).
 
   bc-crypto-base
-    hmac.c: per-call HMAC state instead of static buffers (#17); key pad and
-      context wipes.
-    pbkdf2.c: memzero of the intermediate digests (#19).
+    hmac.c: per-call HMAC state instead of static buffers (#17): seven
+      declarations lose "static", and hctx is zero-initialised. The key pad
+      and context wipes are upstream code.
+    pbkdf2.c: memzero of the intermediate digests (lines 102, 179) (#19).
     bc-crypto-base.h: trimmed to the primitives S4 uses (no crc32.h).
 
   bc-slip39
-    encrypt.c: extendable backup flag (no salt prefix when set); wipes of the
-      round buffers (#19).
-    encrypt.h: MAX_ITERATION_EXPONENT.
-    rs1024.c, rs1024.h: extendable backup flag selects the checksum
-      customization string.
-    mnemonics.c: extendable flag in the share encoding and checksum; shard
-      count and iteration exponent bounds (MAX_SHARD_COUNT,
-      MAX_ITERATION_EXPONENT); wipes of member and group share buffers;
-      classic (non-extendable) shares written by S4.
-    encoding.c: termination and bounds checks in the string handling.
+    encrypt.c: extendable backup flag (no salt prefix when set), passed through
+      _get_salt, feistel, slip39_encrypt and slip39_decrypt; uint32_t cast of
+      the iteration count; memzero of the passphrase buffer, the salt and R
+      buffer, and the round buffer f (#19; lines 87, 88, 128).
+    encrypt.h: MAX_ITERATION_EXPONENT (15) and the extendable parameter.
+    rs1024.c, rs1024.h: the extendable backup flag selects the checksum
+      customization string ("shamir" or "shamir_extendable").
+    mnemonics.c: extendable flag in the share encoding and checksum;
+      MAX_SHARD_COUNT (256) and MAX_ITERATION_EXPONENT bounds; check_extra_shares
+      (every share beyond a threshold must lie on the polynomial, #34); the fixed
+      group_secrets[16][32] buffer in place of upstream's
+      group_shares[secret_length * (group_threshold + 1)] (a bounds fix);
+      memzero of the member, group, master, shard and temporary buffers (#19);
+      print_hex, print_mnemonic and combine_shards are removed; classic
+      (non-extendable) shares are written by S4.
+    encoding.c: 15-letter token termination and bounds checks (#21); negative
+      index bound in slip39_string_for_word; both printf calls removed (#21):
+      the invalid-word message and the "Not enough space" message.
+    shard.h: extendable field in the shard struct.
+    slip39-errors.h: ERROR_INVALID_ITERATION_EXPONENT (-17).
