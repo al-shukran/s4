@@ -69,13 +69,15 @@ internal class PinStore(
         private const val KEY_PIN_ITERATIONS = "pin_iterations"
         private const val KEY_PIN_ALGORITHM = "pin_algorithm"
         // Failed-attempt count and lockout deadline, one protected record
-        // ("t2:slot:attempts:deadline:tag") so an edited value fails its
-        // integrity check. The tag is an HMAC under the [ThrottleKeys] slot,
-        // whose key is replaced on every write, so an earlier record put back
-        // fails it too. Before S4-53-01 the record was "attempts:deadline".
+        // ("t2:slot:attempts:deadline:pin:clock:tag") so an edited value fails
+        // its integrity check. "pin" and "clock" are digests of the PIN record
+        // and the clock value stored in the same commit ([digest]). The tag is
+        // an HMAC under the [ThrottleKeys] slot, whose key is replaced on every
+        // write, so an earlier record put back fails it too. Before S4-53-01
+        // the record was "attempts:deadline".
         private const val KEY_PIN_THROTTLE = "pin_throttle"
         private const val THROTTLE_VERSION = "t2"
-        private const val THROTTLE_FIELDS = 5
+        private const val THROTTLE_FIELDS = 7
 
         // Before the throttle was protected it was stored as plain values.
         // They are not trusted and are deleted on the next write.
@@ -197,7 +199,8 @@ internal class PinStore(
     /**
      * Reads the throttle state, or null when the Keystore cannot be used now.
      * A record that fails its check, an earlier record put back, a record
-     * missing while a PIN is set, or an edited clock anchor fails closed: the
+     * missing while a PIN is set, a PIN record or clock value other than the
+     * one it was written with, or an edited clock anchor fails closed: the
      * longest lockout, written back so it holds (S4-53-01, S4-53-02).
      */
     private fun readThrottle(): PinThrottle? {
@@ -244,8 +247,11 @@ internal class PinStore(
             is ProtectedPrefsStore.ProtectedRead.Value -> read.value
             ProtectedPrefsStore.ProtectedRead.Unavailable -> return StoredThrottle.Unavailable
             ProtectedPrefsStore.ProtectedRead.Invalid -> return StoredThrottle.Invalid
-            // Without a PIN there is nothing to guess.
-            null -> return PinThrottle(0, 0L).let { if (isPinSet()) earlierThrottle(it, hasKey) else StoredThrottle.Valid(it) }
+            null -> {
+                val none = PinThrottle(0, 0L)
+                // Without a PIN there is nothing to guess.
+                return if (isPinSet()) earlierThrottle(none, hasKey) else StoredThrottle.Valid(none)
+            }
         }
         val parts = value.split(':')
         if (parts.size == 2) {
@@ -254,13 +260,26 @@ internal class PinStore(
         if (parts.size != THROTTLE_FIELDS || parts[0] != THROTTLE_VERSION) return StoredThrottle.Invalid
         val slot = parts[1].toIntOrNull()?.takeIf { it == 0 || it == 1 } ?: return StoredThrottle.Invalid
         val throttle = parseThrottle(parts[2], parts[3]) ?: return StoredThrottle.Invalid
-        val tag = runCatching { Base64.getDecoder().decode(parts[4]) }.getOrNull() ?: return StoredThrottle.Invalid
+        val tag = runCatching { Base64.getDecoder().decode(parts[6]) }.getOrNull() ?: return StoredThrottle.Invalid
         val expected = try {
-            keys.mac(slot, tagInput(slot, throttle))
+            keys.mac(slot, tagInput(value.substringBeforeLast(':')))
         } catch (e: Exception) {
             return StoredThrottle.Unavailable
         } ?: return StoredThrottle.Invalid
-        return if (MessageDigest.isEqual(expected, tag)) StoredThrottle.Valid(throttle) else StoredThrottle.Invalid
+        if (!MessageDigest.isEqual(expected, tag)) return StoredThrottle.Invalid
+        val pinMatches = when (val pin = store.readProtected(KEY_PIN_RECORD)) {
+            ProtectedPrefsStore.ProtectedRead.Unavailable -> return StoredThrottle.Unavailable
+            is ProtectedPrefsStore.ProtectedRead.Value -> digest(pin.value) == parts[4]
+            // No PIN can be checked now; the count and lockout stand.
+            ProtectedPrefsStore.ProtectedRead.Invalid, null -> true
+        }
+        val clockMatches = when (val anchor = store.readProtected(clock.key)) {
+            ProtectedPrefsStore.ProtectedRead.Unavailable -> return StoredThrottle.Unavailable
+            ProtectedPrefsStore.ProtectedRead.Invalid -> false
+            is ProtectedPrefsStore.ProtectedRead.Value -> digest(anchor.value) == parts[5]
+            null -> digest(null) == parts[5]
+        }
+        return if (pinMatches && clockMatches) StoredThrottle.Valid(throttle) else StoredThrottle.Invalid
     }
 
     /**
@@ -283,41 +302,49 @@ internal class PinStore(
 
     /**
      * Writes [throttle] and, in the same commit, [newPinRecord] or the stored
-     * PIN record in its current version. The throttle is tagged under a new
-     * key in the slot the stored record does not use; the old slot's key is
-     * deleted only after the commit, so a failed write leaves the stored record
-     * valid. Returns false when nothing was written, also when a stored record
+     * PIN record in its current version, and for a lockout the clock value it
+     * is measured from. The throttle is tagged under a new key in the slot the
+     * stored record does not use; the old slot's key is deleted only after the
+     * commit, so a failed write leaves the stored record valid. Returns false when nothing was written, also when a stored record
      * cannot be read now (a locked phone): the throttle's slot is then unknown,
      * and replacing that slot's key would make a valid record read as tampered.
      */
     private fun writeThrottle(throttle: PinThrottle, newPinRecord: String? = null): Boolean {
-        if (throttle.lockoutUntil > 0L && !clock.persistNow()) return false
         val slot = when (val read = store.readProtected(KEY_PIN_THROTTLE)) {
             ProtectedPrefsStore.ProtectedRead.Unavailable -> return false
             is ProtectedPrefsStore.ProtectedRead.Value -> if (slotOf(read.value) == 0) 1 else 0
             else -> 0
         }
-        val pinRecord = newPinRecord ?: when (val read = store.readProtected(KEY_PIN_RECORD)) {
-            ProtectedPrefsStore.ProtectedRead.Unavailable -> return false
-            is ProtectedPrefsStore.ProtectedRead.Value ->
-                if (isEarlierRecord(read.value)) RECORD_VERSION + read.value.removePrefix(EARLIER_RECORD_VERSION) else null
-            else -> null
-        }
-        val tag = try {
-            keys.regenerate(slot)
-            keys.mac(slot, tagInput(slot, throttle))
-        } catch (e: Exception) {
-            null
-        } ?: return false
-        val value = listOf(
+        val storedPin = store.readProtected(KEY_PIN_RECORD)
+        val storedAnchor = store.readProtected(clock.key)
+        if (ProtectedPrefsStore.ProtectedRead.Unavailable in listOf(storedPin, storedAnchor)) return false
+        val pinRecord = (storedPin as? ProtectedPrefsStore.ProtectedRead.Value)?.value
+        val changedPinRecord = newPinRecord
+            ?: pinRecord?.takeIf(::isEarlierRecord)?.let { RECORD_VERSION + it.removePrefix(EARLIER_RECORD_VERSION) }
+        val anchor = (storedAnchor as? ProtectedPrefsStore.ProtectedRead.Value)?.value
+        val changedAnchor = if (throttle.lockoutUntil > 0L) clock.takeAnchor() else null
+        val body = listOf(
             THROTTLE_VERSION,
             slot.toString(),
             throttle.attempts.toString(),
             throttle.lockoutUntil.toString(),
-            Base64.getEncoder().encodeToString(tag),
+            digest(changedPinRecord ?: pinRecord),
+            digest(changedAnchor ?: anchor),
         ).joinToString(":")
-        if (!store.protectedPutAll(listOfNotNull(pinRecord?.let { KEY_PIN_RECORD to it }, KEY_PIN_THROTTLE to value))) return false
+        val tag = try {
+            keys.regenerate(slot)
+            keys.mac(slot, tagInput(body))
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        val entries = listOfNotNull(
+            changedPinRecord?.let { KEY_PIN_RECORD to it },
+            changedAnchor?.let { clock.key to it },
+            KEY_PIN_THROTTLE to "$body:${Base64.getEncoder().encodeToString(tag)}",
+        )
+        if (!store.protectedPutAll(entries)) return false
         runCatching { keys.delete(1 - slot) }
+        if (changedAnchor != null) clock.removeEarlierAnchor()
         if (prefs.contains(LEGACY_KEY_PIN_FAILED_ATTEMPTS) || prefs.contains(LEGACY_KEY_PIN_LOCKOUT_UNTIL)) {
             store.removeProtected(LEGACY_KEY_PIN_FAILED_ATTEMPTS, LEGACY_KEY_PIN_LOCKOUT_UNTIL)
         }
@@ -330,8 +357,15 @@ internal class PinStore(
         return if (parts.size == THROTTLE_FIELDS && parts[0] == THROTTLE_VERSION) parts[1].toIntOrNull() else null
     }
 
-    private fun tagInput(slot: Int, throttle: PinThrottle): ByteArray =
-        "$KEY_PIN_THROTTLE:$THROTTLE_VERSION:$slot:${throttle.attempts}:${throttle.lockoutUntil}".toByteArray(Charsets.UTF_8)
+    /** What the tag covers: every field of the record before it. */
+    private fun tagInput(body: String): ByteArray = "$KEY_PIN_THROTTLE:$body".toByteArray(Charsets.UTF_8)
+
+    /** The SHA-256 of a stored [value], or "-" for none. */
+    private fun digest(value: String?): String {
+        if (value == null) return "-"
+        val hash = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return Base64.getEncoder().encodeToString(hash)
+    }
 
     private fun parseThrottle(attempts: String, deadline: String): PinThrottle? {
         val count = attempts.toIntOrNull()?.takeIf { it >= 0 } ?: return null

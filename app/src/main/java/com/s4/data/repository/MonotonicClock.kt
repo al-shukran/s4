@@ -34,7 +34,7 @@ import android.os.SystemClock
  */
 internal class MonotonicClock(
     private val store: ProtectedPrefsStore,
-    private val key: String = KEY_PIN_CLOCK,
+    val key: String = KEY_PIN_CLOCK,
     private val floorProvider: () -> Long = { 0L },
     private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
@@ -78,16 +78,31 @@ internal class MonotonicClock(
     /** Persists the current reading; returns false when the write failed. */
     @Synchronized
     fun persistNow(): Boolean {
+        if (!store.protectedPutString(key, takeAnchor())) return false
+        removeEarlierAnchor()
+        return true
+    }
+
+    /**
+     * Takes the current reading as the anchor and returns the value to store
+     * under [key], for a caller that commits it together with other values and
+     * then calls [removeEarlierAnchor].
+     */
+    @Synchronized
+    fun takeAnchor(): String {
         val elapsed = elapsedRealtimeProvider()
         val (a, e) = effectiveBase(elapsed)
         val next = maxOf(floorProvider(), a + (elapsed - e))
         anchor = next
         anchorElapsed = elapsed
-        if (!store.protectedPutString(key, "$next:$elapsed")) return false
+        return "$next:$elapsed"
+    }
+
+    /** Deletes the plain values of an earlier version, once an anchor is stored. */
+    fun removeEarlierAnchor() {
         if (store.readRawPref(LEGACY_KEY_ANCHOR) != null || store.readRawPref(LEGACY_KEY_ANCHOR_ELAPSED) != null) {
             store.removeProtected(LEGACY_KEY_ANCHOR, LEGACY_KEY_ANCHOR_ELAPSED)
         }
-        return true
     }
 
     /**

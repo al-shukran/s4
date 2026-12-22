@@ -314,6 +314,71 @@ class PinThrottleFreshnessTest {
         assertLongestLockout(repo())
     }
 
+    // --- the throttle record belongs to one PIN record and one clock value ---
+
+    @Test
+    fun `a PIN record other than the one the throttle was written with locks for the longest time`() {
+        failUntil(repo(), 8)
+        val first = prefs.getString("pin_record", null)
+        prefs.edit().remove("pin_record").remove("pin_throttle").commit()
+        keys = JvmThrottleKeys()
+        assertTrue(createPin(repo(), PinManager(), "246802") { true })
+        prefs.edit().putString("pin_record", first).commit()
+
+        checks = 0
+        assertEquals(AuthPinSubmitDecision.Locked, submitPinAttempt(repo(), wrong, "000001").decision)
+        assertEquals(0, checks)
+        assertLongestLockout(repo())
+    }
+
+    /** One wrong PIN while the stored clock value is [during]; the value from before is stored again after it. */
+    private fun assertClockValueBound(during: (first: String) -> String?) {
+        val r = repo()
+        failUntil(r, PinLockoutPolicy.MAX_ATTEMPTS)
+        val first = prefs.getString("monotonic_clock", null)!!
+        failUntil(r, 19)
+        val latest = prefs.getString("monotonic_clock", null)
+        elapsed = 500L // reboot
+        val rebooted = repo()
+        elapsed += rebooted.getPinLockoutRemainingMs() + 1
+        assertEquals(0L, rebooted.getPinLockoutRemainingMs())
+
+        prefs.edit().putString("monotonic_clock", during(first)).commit()
+        submitPinAttempt(repo(), wrong, "000001")
+        prefs.edit().putString("monotonic_clock", latest).commit()
+
+        checks = 0
+        assertEquals(AuthPinSubmitDecision.Locked, submitPinAttempt(repo(), wrong, "000002").decision)
+        assertEquals(0, checks)
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `a lockout set without a stored clock value does not end when one is stored`() = assertClockValueBound { null }
+
+    @Test
+    fun `a lockout set at an earlier clock value does not end when a later one is stored`() = assertClockValueBound { it }
+
+    @Test
+    fun `a missing clock value locks for the longest time`() {
+        failUntil(repo(), PinLockoutPolicy.MAX_ATTEMPTS)
+        prefs.edit().remove("monotonic_clock").commit()
+
+        assertLongestLockout(repo())
+    }
+
+    @Test
+    fun `a lockout and the clock value it is measured from are written in one commit`() {
+        val r = repo()
+        failUntil(r, PinLockoutPolicy.MAX_ATTEMPTS - 1)
+        val before = prefs.commits
+
+        submitPinAttempt(r, wrong, "000000")
+
+        assertTrue(r.getPinLockoutRemainingMs() > 0L)
+        assertEquals(1, prefs.commits - before)
+    }
+
     @Test
     fun `an unusable Keystore locks for now without writing or reading as tampered`() {
         val r = repo()
