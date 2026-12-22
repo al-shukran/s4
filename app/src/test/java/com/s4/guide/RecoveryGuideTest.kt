@@ -169,9 +169,16 @@ class RecoveryGuideTest {
     //     read-only "Master Secret" hex field (src/index.html, src/js/index.js).
     //   shamir recover: trezor/python-shamir-mnemonic shamir_mnemonic/cli.py,
     //     prints "Your master secret is: <hex>"; empty passphrase without -p.
-    // A new name in step 1 must be checked the same way before it is added.
-    private val step1Tools = listOf("iancoleman.io/slip39", "shamir recover")
-    private val step1Words = setOf("Enter", "SLIP-39", "BIP-39", "Combine", "Leave", "Do", "If", "The", "T")
+    // Step 1 is pinned word for word: a new tool or wallet name, in any case or
+    // spelling, changes this text and fails here until it is checked the same
+    // way and added.
+    private val step1Checked =
+        "shares into a SLIP-39 tool that shows the master secret as hex: the \"Combine\" section of " +
+            "iancoleman.io/slip39, or the shamir recover command (pip install \"shamir-mnemonic[cli]\"). " +
+            "Leave the SLIP-39 passphrase empty."
+    private val step1NoWallet =
+        " Do not enter the shares into a wallet or hardware wallet: one that accepts SLIP-39 shares " +
+            "opens a different, empty wallet from them."
 
     private fun step1(text: String): String = text.substringAfter("\n1. ").substringBefore("\n\n2. ")
 
@@ -184,16 +191,21 @@ class RecoveryGuideTest {
 
     @Test
     fun step1_namesOnlyToolsThatPrintTheMasterSecretAsHex() {
-        for ((name, text) in allGuides()) {
-            val step = step1(text)
-            for (tool in step1Tools) assertTrue("$name: step 1 must name $tool: $step", step.contains(tool))
-            val domains = Regex("\\b[a-z0-9-]+(\\.[a-z0-9-]+)+(/[a-z0-9./-]*)?").findAll(step).map { it.value }.toList()
-            assertTrue("$name: step 1 names a site not in the checked list: $domains", domains.all { it in step1Tools })
-            val names = Regex("\\b[A-Z][A-Za-z0-9-]*").findAll(step).map { it.value }.toSet()
-            assertTrue("$name: step 1 names something not checked: ${names - step1Words}", (names - step1Words).isEmpty())
-            assertFalse("$name: step 1 sends the reader to any SLIP-39 tool", step.contains("any SLIP-39", ignoreCase = true))
-            assertTrue("$name: step 1 must warn against wallets", step.contains("Do not enter the shares into a wallet"))
+        for (words in Bip39.VALID_WORD_COUNTS.sorted()) {
+            for (pass in listOf(false, true)) {
+                val note = if (pass) " The BIP-39 passphrase is used only in step 4." else ""
+                assertEquals(
+                    "$words words, passphrase=$pass",
+                    "Enter 3 $step1Checked$note$step1NoWallet",
+                    step1(RecoveryGuide.render(SplitParams(3, 6), words, "0011aabb", pass)),
+                )
+            }
         }
+        assertEquals(
+            "generic",
+            "Enter <T> $step1Checked If the wallet has a BIP-39 passphrase, use it only in step 4, with the seed words.$step1NoWallet",
+            step1(RecoveryGuide.renderGeneric()),
+        )
     }
 
     @Test
