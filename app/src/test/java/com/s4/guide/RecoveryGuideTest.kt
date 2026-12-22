@@ -158,4 +158,79 @@ class RecoveryGuideTest {
             assertEquals(mnemonic, Bip39.entropyToMnemonic(recovered))
         }
     }
+
+    // S4-54-01: S4 stores the BIP-39 entropy as the SLIP-39 master secret, so
+    // step 1 may name only tools that print that master secret as hex. A wallet
+    // that imports SLIP-39 shares uses the master secret as its BIP-32 seed and
+    // opens a different, empty wallet. Each tool below was checked against its
+    // source: it combines classic (non-extendable) shares of 20, 23, 27, 30 and
+    // 33 words and prints the master secret as hex.
+    //   iancoleman.io/slip39: iancoleman/slip39 0.0.3, "Combine" section,
+    //     read-only "Master Secret" hex field (src/index.html, src/js/index.js).
+    //   shamir recover: trezor/python-shamir-mnemonic shamir_mnemonic/cli.py,
+    //     prints "Your master secret is: <hex>"; empty passphrase without -p.
+    // A new name in step 1 must be checked the same way before it is added.
+    private val step1Tools = listOf("iancoleman.io/slip39", "shamir recover")
+    private val step1Words = setOf("Enter", "SLIP-39", "BIP-39", "Combine", "Leave", "Do", "If", "The", "T")
+
+    private fun step1(text: String): String = text.substringAfter("\n1. ").substringBefore("\n\n2. ")
+
+    private fun allGuides(): List<Pair<String, String>> =
+        Bip39.VALID_WORD_COUNTS.sorted().flatMap { words ->
+            listOf(false, true).map { pass ->
+                "$words words, passphrase=$pass" to RecoveryGuide.render(SplitParams(3, 6), words, "0011aabb", pass)
+            }
+        } + ("generic" to RecoveryGuide.renderGeneric())
+
+    @Test
+    fun step1_namesOnlyToolsThatPrintTheMasterSecretAsHex() {
+        for ((name, text) in allGuides()) {
+            val step = step1(text)
+            for (tool in step1Tools) assertTrue("$name: step 1 must name $tool: $step", step.contains(tool))
+            val domains = Regex("\\b[a-z0-9-]+(\\.[a-z0-9-]+)+(/[a-z0-9./-]*)?").findAll(step).map { it.value }.toList()
+            assertTrue("$name: step 1 names a site not in the checked list: $domains", domains.all { it in step1Tools })
+            val names = Regex("\\b[A-Z][A-Za-z0-9-]*").findAll(step).map { it.value }.toSet()
+            assertTrue("$name: step 1 names something not checked: ${names - step1Words}", (names - step1Words).isEmpty())
+            assertFalse("$name: step 1 sends the reader to any SLIP-39 tool", step.contains("any SLIP-39", ignoreCase = true))
+            assertTrue("$name: step 1 must warn against wallets", step.contains("Do not enter the shares into a wallet"))
+        }
+    }
+
+    @Test
+    fun step1_saysToLeaveTheSlip39PassphraseEmpty() {
+        for ((name, text) in allGuides()) {
+            assertTrue("$name: $text", step1(text).contains("Leave the SLIP-39 passphrase empty."))
+        }
+        for (text in listOf(RecoveryGuide.render(SplitParams(3, 6), 12, "0011aabb", true), RecoveryGuide.renderGeneric())) {
+            assertTrue(text, step1(text).contains("BIP-39 passphrase") && step1(text).contains("only in step 4"))
+        }
+    }
+
+    // Why step 1 says to leave the SLIP-39 passphrase empty: a BIP-39
+    // passphrase typed there returns other bytes of the same length, no error.
+    @Test
+    fun slip39PassphraseField_returnsOtherBytesWithNoError() {
+        val entropy = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val shares = Slip39.split(SplitParams(3, 6), entropy)
+        val wrong = Slip39.combine(shares.take(3), "wallet passphrase")
+        assertEquals(entropy.size, wrong.size)
+        assertFalse(entropy.contentEquals(wrong))
+        assertTrue(entropy.contentEquals(Slip39.combine(shares.take(3))))
+    }
+
+    // Where else: user-facing text outside the guide must not send a
+    // beneficiary to any SLIP-39 tool or to a Trezor either.
+    @Test
+    fun userDocs_doNotSendTheReaderToAnySlip39ToolOrAWallet() {
+        val docs = listOf("README.md", "about.md", "user-guide.md", "app/src/main/res/values/strings.xml") +
+            (File("fastlane").takeIf { it.exists() } ?: File("../fastlane")).walk().filter { it.isFile }.map { it.path }.toList()
+        val bad = Regex("(?i)\\bany (surviving )?SLIP-39|\\ba Trezor|Trezor (device|wallet)")
+        for (path in docs) {
+            val f = listOf(File(path), File("..", path)).firstOrNull { it.exists() } ?: File(path)
+            if (!f.exists()) continue
+            f.readLines().forEachIndexed { i, line ->
+                assertFalse("${f.path}:${i + 1}: $line", bad.containsMatchIn(line))
+            }
+        }
+    }
 }
