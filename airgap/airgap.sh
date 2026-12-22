@@ -10,12 +10,22 @@ JSON_FILE="apps.json"
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
+ANY_FAILURE=0
+FAILED_STEPS=()
+
+# Records a failed step: the run goes on, but ends with exit 1 and lists it.
+record_failure() {
+    ANY_FAILURE=1
+    FAILED_STEPS+=("$1")
+}
+
 # Defensive command runner
 run_defensive() {
     echo "⚙️  Running: $*"
     if ! output=$("$@" </dev/null 2>&1); then
         echo "   ⚠️  Warning: Command failed or returned non-zero (continuing anyway):"
         echo "   $output"
+        record_failure "$*"
     fi
 }
 
@@ -34,6 +44,19 @@ if ! jq empty "$JSON_FILE" 2>/dev/null; then
     exit 1
 fi
 
+# Every entry needs a valid package name (it is passed to the device shell),
+# a GitHub HTTPS URL and a SHA-256 checksum. Checked before the phone is touched.
+INVALID_ENTRIES=$(jq -r '.[] | select(
+        ((.pkg | type) != "string" or (.pkg | test("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$") | not))
+        or ((.url | type) != "string" or (.url | test("^https://github\\.com/[^[:space:]]+$") | not))
+        or ((.checksum | type) != "string" or (.checksum | test("^sha256:[0-9a-f]{64}$") | not))
+    ) | tojson' "$JSON_FILE")
+if [ -n "$INVALID_ENTRIES" ]; then
+    echo "❌ Error: $JSON_FILE has entries with an invalid pkg, url or checksum:" >&2
+    echo "$INVALID_ENTRIES" >&2
+    exit 1
+fi
+
 # ---------------------------------------------------------
 # 2. DOWNLOAD & CHECKSUM VERIFICATION
 # ---------------------------------------------------------
@@ -42,7 +65,6 @@ RESULT_PKGS=()
 RESULT_STATUSES=()
 PROTECTED_PACKAGES=()
 INDEX=0
-ANY_FAILURE=0
 
 while IFS=$'\t' read -r pkg url checksum; do
     [[ -z "$url" || "$pkg" == "null" ]] && continue
@@ -67,7 +89,7 @@ while IFS=$'\t' read -r pkg url checksum; do
         echo "   ⚠️  Download failed. Continuing with next app."
         RESULT_PKGS+=("$pkg")
         RESULT_STATUSES+=("❌ download failed")
-        ANY_FAILURE=1
+        record_failure "download $pkg"
         continue
     fi
 
@@ -80,7 +102,7 @@ while IFS=$'\t' read -r pkg url checksum; do
         echo "   Actual:   $actual_hash" >&2
         RESULT_PKGS+=("$pkg")
         RESULT_STATUSES+=("❌ checksum mismatch")
-        ANY_FAILURE=1
+        record_failure "checksum $pkg"
         continue
     fi
 
@@ -93,7 +115,7 @@ while IFS=$'\t' read -r pkg url checksum; do
         echo "   ⚠️  Installation failed for $pkg:"
         echo "   $INSTALL_OUTPUT" | sed 's/^/   /'
         RESULT_STATUSES[${#RESULT_STATUSES[@]}-1]="❌ install failed"
-        ANY_FAILURE=1
+        record_failure "install $pkg"
         continue
     fi
     echo "   ✅ Installed $pkg."
@@ -230,7 +252,7 @@ process_pkg_list() {
         fi
 
         # STATE CHECK 1: not installed for user 0 (already removed, or never present)
-        if ! grep -qx "$pkg" "$TMP_DIR/user0_installed.txt"; then
+        if ! grep -qxF "$pkg" "$TMP_DIR/user0_installed.txt"; then
             echo "   ✅ Already removed (not installed for user 0): $pkg"
             BULK_RESULT_PKGS+=("$pkg")
             BULK_RESULT_STATUSES+=("✅ already removed")
@@ -239,7 +261,7 @@ process_pkg_list() {
         fi
 
         # STATE CHECK 2: already disabled for user 0
-        if grep -qx "$pkg" "$TMP_DIR/user0_disabled.txt"; then
+        if grep -qxF "$pkg" "$TMP_DIR/user0_disabled.txt"; then
             echo "   ✅ Already disabled: $pkg"
             BULK_RESULT_PKGS+=("$pkg")
             BULK_RESULT_STATUSES+=("✅ already disabled")
@@ -279,6 +301,7 @@ process_pkg_list() {
             echo "   $DISABLE_OUTPUT" | sed 's/^/   /'
             BULK_RESULT_PKGS+=("$pkg")
             BULK_RESULT_STATUSES+=("❌ disable failed")
+            record_failure "disable $pkg"
         fi
 
     done < "$list_file"
@@ -351,12 +374,14 @@ if [[ "$MOTO_MODEL" =~ [gG]45 ]]; then
                 echo "   ✅ Control center lock screen access was ENABLED — toggled OFF."
             else
                 echo "   ⚠️  Control center lock screen access was ENABLED but the tap failed."
+                record_failure "turn off control center lock screen access"
             fi
         else
             echo "   ⏭️  Control center lock screen access already DISABLED or not found — no action taken."
         fi
     else
         echo "   ⚠️  Could not open the control center settings activity — skipping."
+        record_failure "open the control center settings activity"
     fi
 else
     echo "   ⏭️  Not a Moto G45 — skipping control center lock screen check."
@@ -372,7 +397,10 @@ run_defensive adb shell settings put global adb_enabled 0
 
 echo ""
 if [ "$ANY_FAILURE" -eq 1 ]; then
-    echo "⚠️  Completed with errors — see the install summary above."
+    echo "⚠️  Completed with errors — see the install summary above. Failed steps:"
+    for step in "${FAILED_STEPS[@]}"; do
+        echo "   ❌ $step"
+    done
     exit 1
 fi
 echo "🎉 All tasks completed successfully!"

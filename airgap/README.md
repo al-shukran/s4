@@ -12,7 +12,7 @@ Phone prep: Settings → About phone → Build number ×7 → enable USB debuggi
 ## After
 
 - Dhizuku → Application Management → allow "Island - Mobile"
-- Settings → About phone → Build number ×7 → Developer options → Revoke USB debugging authorizations
+- Settings → About phone → Build number ×7 → Developer options → Revoke USB debugging authorizations, then turn Developer options off
 - Android AntiForensic Tools → wipe on duress password / wrong attempts
 - Login password, not a PIN
 - Set up the wallet in Airgap Vault

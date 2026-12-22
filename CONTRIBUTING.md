@@ -50,7 +50,7 @@ Every release:
 1. Bump `S4_VERSION_CODE` (always) and `S4_VERSION_NAME` (when something user-visible changed) in `gradle.properties`, and write the `CHANGELOG.md` entry for the version (Keep a Changelog format, `Unreleased` section at the top). Merge both to `master`.
 2. Tag the merged commit `v<versionName>` and push the tag. The `Release` workflow (`.github/workflows/release.yml`) waits for a reviewer to approve the `release` environment, then builds the APK, signs it with the environment secrets (`S4_KEYSTORE_BASE64`, `S4_STORE_PASSWORD`, `S4_KEY_ALIAS`, `S4_KEY_PASSWORD`), runs `tools/release/verify-release.sh`, checks that the signer matches the previous release, and publishes the GitHub Release with the APK, its provenance record, `SHA256SUMS` and the changelog entry. It refuses a tag that does not match `S4_VERSION_NAME`, lacks a changelog entry, or is not on `master`.
 3. Smoke-test the published APK on the target phone.
-4. Update the S4 entry in `airgap/apps.json` — the version name, the release-asset URL, and the SHA-256 checksum from `SHA256SUMS` — so provisioning installs the exact artifact.
+4. Update the S4 entry in `airgap/apps.json` — the version name, the release-asset URL, and the SHA-256 checksum from `SHA256SUMS` — so provisioning installs the exact artifact. Do the same for the Airgate entry after each Airgate release. CI runs `tools/airgap/check-pins.sh`, which fails while either entry is not the latest published release.
 
 ## Build inputs
 
