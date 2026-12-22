@@ -18,15 +18,15 @@
     "checksum": "sha256:0ea582ef13866781b1c9d1585a5f0286d1d7590a25a261e1f6a74d03cbbaf96d"
   },
   {
-    "name": "S4 v0.2.0",
+    "name": "S4 v0.2.1",
     "pkg": "com.s4",
-    "url": "https://github.com/heyaibi/s4/releases/download/v0.2.0/s4-v0.2.0.apk",
-    "checksum": "sha256:a2e4c8a312adbcc839fb06643d679f3e8e89787dad2083a07524f0f9b8911616"
+    "url": "https://github.com/al-shukran/s4/releases/download/v0.2.1/s4-v0.2.1.apk",
+    "checksum": "sha256:50b3b01b8c76f0f9a7ffa8da72ccbbdeb660186fbb59b2ed848c7a04fb03e222"
   },
   {
-    "name": "Airgate v0.1.0",
+    "name": "Airgate v0.1.3",
     "pkg": "com.airgate",
-    "url": "https://github.com/heyaibi/airgate/releases/download/v0.1.0/airgate-v0.1.0-release.apk",
-    "checksum": "sha256:ebe1910f638ab87dba49c53a6424ab81a19f5979911dec43bd7a92d824e5870e"
+    "url": "https://github.com/al-shukran/airgate/releases/download/v0.1.3/airgate-v0.1.3-release.apk",
+    "checksum": "sha256:589d88b84462565599921ce5f7e180a2fa71d0c250d3e19ecc373cb33c59c386"
   }
 ]

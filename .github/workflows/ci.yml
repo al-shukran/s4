@@ -13,6 +13,7 @@ on:
       - 'gradle/libs.versions.toml'
       - 'Makefile'
       - 'tools/**'
+      - 'airgap/**'
       - '.github/workflows/**'
   pull_request:
     paths:
@@ -25,6 +26,7 @@ on:
       - 'gradle/libs.versions.toml'
       - 'Makefile'
       - 'tools/**'
+      - 'airgap/**'
       - '.github/workflows/**'
 
 concurrency:
@@ -43,6 +45,17 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+
+      # Cheap checks first. check-pins.sh fails when airgap/apps.json does not
+      # pin the latest published S4 and Airgate releases.
+      - name: Airgap provisioning tests and release pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash -n airgap/airgap.sh
+          bash tools/airgap/airgap-test.sh
+          bash tools/airgap/check-pins-test.sh
+          bash tools/airgap/check-pins.sh
 
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
