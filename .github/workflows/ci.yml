@@ -79,6 +79,9 @@ jobs:
           bash tools/airgap/check-pins-test.sh
           bash tools/airgap/check-pins.sh
 
+      - name: Release check tests
+        run: bash tools/release/verify-release-test.sh
+
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin

@@ -28,6 +28,10 @@ The lockout count and deadline are stored in the app's private files, protected 
 
 This holds against someone who can read and write the app's files (for example with root) without using the app's Keystore keys. It does not hold against someone who can run code as the app on an unlocked phone, or who can edit or restore the Android Keystore database. Such a person can use the app's PIN key directly and test PINs outside the app, so the app's lockout is not the barrier there; the phone's lock screen is. Android gives apps no rollback-protected counter, so this limit remains.
 
+## Design limit of the saved-session expiry
+
+The seven-day expiry of a saved stamping session depends on a clock value in the app's private files, so it does not hold against someone who can change those files and the phone clock; opening a session still needs the app PIN and the session code.
+
 ## Verifying a release APK
 
 Every S4 release APK is signed by one key. Its certificate SHA-256 is:
@@ -36,7 +40,7 @@ Every S4 release APK is signed by one key. Its certificate SHA-256 is:
 342f72f092a52771243b250010bc0076b91249ef5c13761fa043d4eb4ac91f7b
 ```
 
-The same value is in `tools/release/signing-cert.sha256`. Android build-tools show it with `apksigner verify --print-certs <apk>`. Releases after v0.2.0 also name the commit they were built from (manifest meta-data `com.s4.source_commit`). `tools/release/verify-release.sh <apk> <build-tools-dir>`, run from a clean checkout of that commit, checks the permissions and the signing key, and checks the commit when run inside a git checkout (outside one it prints the commit without comparing it), then prints the provenance record (APK SHA-256, signer, commit) that is published with each release. `make verify-release` builds and checks a release this way.
+The same value is in `tools/release/signing-cert.sha256`. Android build-tools show it with `apksigner verify --print-certs <apk>`. Releases after v0.2.0 also name the commit they were built from (manifest meta-data `com.s4.source_commit`). `tools/release/verify-release.sh <apk> <build-tools-dir>`, run from a clean checkout of that commit, checks the permissions and the signing key, and checks that the commit is that checkout's (a copy without its own checkout, such as a source archive, fails with `source commit not checked: not a git checkout` unless `VERIFY_ALLOW_UNCHECKED_COMMIT=1` is set, and the provenance record then says the commit was not checked; a checkout that git cannot check always fails), then prints the provenance record (APK SHA-256, signer, commit) that is published with each release. `make verify-release` builds and checks a release this way.
 
 Unsigned release builds of the same commit are byte-identical when built at different checkout paths and SDK locations on the same operating system (checked on macOS and on Linux with NDK 29.0.14206865). Releases up to v0.2.1 were built on macOS and later ones are built on Linux; a macOS build has the same code and differs only in the compiler and linker names (`.comment`) and the build ID that the NDK writes into the native libraries. Release signing adds a signature block, and the signed APK is not compared.
 
