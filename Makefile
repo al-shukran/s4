@@ -40,7 +40,7 @@ help:
 	@echo "  make build            assemble the debug APK"
 	@echo "  make release          build the signed release APK and print its SHA-256"
 	@echo "  make verify-release   build release APK and verify permissions + signature"
-	@echo "  make unit             run JVM unit tests (real native code via host dylib)"
+	@echo "  make unit             run JVM unit tests (real native code via host library)"
 	@echo "  make android-test      run all instrumented tests on a connected device/emulator"
 	@echo "  make ui-test           run only the Compose UI flow tests (SplitRestoreFlowTest)"
 	@echo "  make lint              run Android lint on the debug variant"

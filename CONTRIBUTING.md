@@ -13,7 +13,7 @@ Thanks for your interest. S4 is a personal, security-critical tool: it handles c
 
 - JDK 21+ (the Makefile defaults to Android Studio's bundled JBR on macOS).
 - Android SDK with platform 37 and NDK `29.0.14206865` (set `ANDROID_HOME` or `local.properties`).
-- macOS for `make unit` — the JVM unit tests run the real native code through a host dylib built by `tools/host-jni/build-host.sh`, which is macOS-only.
+- macOS, or Linux with `clang` and `JAVA_HOME` set to a JDK, for `make unit`: the JVM unit tests run the real native code through a host library built by `tools/host-jni/build-host.sh`.
 
 ## Setup and build
 
@@ -69,7 +69,7 @@ CI actions are pinned to commit SHAs, the Gradle distribution to its SHA-256, an
 ## Testing
 
 - Add or update unit tests for any core logic change; the suite must stay green and ideally grow. PIN changes must extend `PinManagerTest`, `PinStoreTest`, `MonotonicClockTest`, `PinLockoutPolicyTest`, `PinGateTest`, `AuthPinSubmitDecisionTest` (unit) and `PinFlowInstrumentedTest` (device) — the 111-test PIN suite ported from Airgate’s well-tested gap.
-- Native changes must pass the official SLIP-39 vectors (`app/src/test/java/com/s4/crypto/Slip39Test.kt`) on both the host dylib and the device.
+- Native changes must pass the official SLIP-39 vectors (`app/src/test/java/com/s4/crypto/Slip39Test.kt`) on both the host library and the device.
 - UI changes should extend `SplitRestoreFlowTest`/`ScreenshotCaptureTest` or the instrumented crypto tests, and the error paths (too few shares, corrupted word, mismatched identifiers, wrong passphrase fingerprint, PIN wrong + lockout 5→30s→24h, tamper `PinUnreadable`) must be covered.
 - Never disable or relax a test to make CI green. Run `make verify` locally; it boots `s4_dev` if no device is present.
 

@@ -52,6 +52,41 @@ class BuildInputsTest {
         }
     }
 
+    /** Jobs wait for a macOS runner far longer than for a Linux one, and nothing here needs one. A mention anywhere counts, so matrix entries do too. */
+    @Test
+    fun noWorkflowNamesAMacosRunner() {
+        val offenders = File(root, ".github/workflows").listFiles()!!.filter { it.extension in setOf("yml", "yaml") }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { i, line ->
+                    val code = line.replace(Regex("""(^|\s)#.*"""), "")
+                    if (code.contains("macos", ignoreCase = true)) "${file.name}:${i + 1}: ${line.trim()}" else null
+                }
+            }
+        assertTrue("Run every job on Linux:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
+    /** A skip that exits 0 looks like passing native tests, so an unsupported host must fail. */
+    @Test
+    fun nativeHostScriptsFailOnAnUnsupportedHost() {
+        // Under build/: the system temp directory may not allow running the stub.
+        val dir = java.nio.file.Files.createTempDirectory(File(root, "build").apply { mkdirs() }.toPath(), "uname").toFile()
+        try {
+            File(dir, "uname").apply {
+                writeText("#!/bin/sh\necho FreeBSD\n")
+                setExecutable(true)
+            }
+            for (script in listOf("build-host.sh", "native-test.sh")) {
+                val process = ProcessBuilder("bash", File(root, "tools/host-jni/$script").path, File(dir, "out").path)
+                    .apply { environment()["PATH"] = dir.absolutePath + File.pathSeparator + System.getenv("PATH") }
+                    .redirectErrorStream(true).start()
+                val output = process.inputStream.bufferedReader().readText()
+                assertTrue("$script must fail:\n$output", process.waitFor() != 0 && "needs macOS or Linux, not FreeBSD" in output)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun gradleDistributionIsChecksumPinned() {
         val props = File(root, "gradle/wrapper/gradle-wrapper.properties").readText()
