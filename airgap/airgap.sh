@@ -19,6 +19,9 @@ record_failure() {
     FAILED_STEPS+=("$1")
 }
 
+# Steps the script cannot confirm: listed at the end for the user to do.
+MANUAL_STEPS=()
+
 # Defensive command runner
 run_defensive() {
     echo "⚙️  Running: $*"
@@ -33,24 +36,27 @@ adb_reachable() {
     [ "$(adb get-state 2>/dev/null)" = "device" ]
 }
 
-# Turning off USB debugging can close the connection before adb returns. A
-# non-zero exit counts as done only if the phone was reachable before the
-# command and is not reachable after it.
+# The setting cannot be read back once USB debugging is off, so a sent command
+# is listed as a manual step, not as done. It can close the connection before
+# adb returns: a non-zero exit counts as sent only if the phone was reachable
+# before the command and is not reachable after it.
 disable_usb_debugging() {
-    local step="adb shell settings put global adb_enabled 0" output
+    local step="adb shell settings put global adb_enabled 0" output sent=false
     echo "⚙️  Running: $step"
     if ! adb_reachable; then
         output="The phone was not reachable before this step."
     elif output=$($step </dev/null 2>&1); then
-        return 0
+        sent=true
     else
         for _ in 1 2 3 4 5; do
             sleep 1
-            if ! adb_reachable; then
-                echo "   ✅ USB debugging is off; the connection closed as expected."
-                return 0
-            fi
+            if ! adb_reachable; then sent=true; break; fi
         done
+    fi
+    if [ "$sent" = true ]; then
+        echo "   ➡️  Setting sent. It cannot be read back; see the manual step below."
+        MANUAL_STEPS+=("Check that USB debugging is off: Settings → About phone → Build number ×7 → Developer options. Then turn Developer options off.")
+        return 0
     fi
     echo "   ⚠️  Warning: USB debugging may still be on:"
     echo "   $output"
@@ -120,6 +126,8 @@ echo "📦 Processing APKs..."
 RESULT_PKGS=()
 RESULT_STATUSES=()
 PROTECTED_PACKAGES=()
+DHIZUKU_PKG="com.rosan.dhizuku"
+DHIZUKU_CONFIRMED=false
 INDEX=0
 
 while IFS=$'\t' read -r pkg url checksum; do
@@ -134,6 +142,7 @@ while IFS=$'\t' read -r pkg url checksum; do
         echo "✅ The pinned build of $pkg is already installed. Skipping download."
         RESULT_PKGS+=("$pkg")
         RESULT_STATUSES+=("✅ already installed")
+        [ "$pkg" = "$DHIZUKU_PKG" ] && DHIZUKU_CONFIRMED=true
         continue
     fi
 
@@ -179,6 +188,7 @@ while IFS=$'\t' read -r pkg url checksum; do
         continue
     fi
     echo "   ✅ Installed $pkg."
+    [ "$pkg" = "$DHIZUKU_PKG" ] && DHIZUKU_CONFIRMED=true
 
 done < <(jq -r '.[] | "\(.pkg)\t\(.url)\t\(.checksum)"' "$JSON_FILE")
 
@@ -200,10 +210,10 @@ fi
 # ---------------------------------------------------------
 echo ""
 echo "👑 Setting Dhizuku as Device Owner..."
-DPM_OUTPUT=$(adb shell dpm set-device-owner com.rosan.dhizuku/.server.DhizukuDAReceiver 2>&1)
-DPM_EXIT=$?
-
-if [ $DPM_EXIT -ne 0 ]; then
+if [ "$DHIZUKU_CONFIRMED" != true ]; then
+    echo "   ⚠️  The pinned build of Dhizuku is not confirmed on the phone — Device Owner was not set."
+    record_failure "set Dhizuku as Device Owner"
+elif ! DPM_OUTPUT=$(adb shell dpm set-device-owner "$DHIZUKU_PKG/.server.DhizukuDAReceiver" 2>&1); then
     # Several different dpm errors contain the word "already", so read the
     # actual owner: the line after "Device Owner:" names its admin component.
     DEVICE_OWNER=$(adb shell dumpsys device_policy 2>/dev/null \
@@ -275,8 +285,8 @@ process_pkg_list() {
     local list_file="$1"
     local mode="$2"
 
-    if [ ! -r "$list_file" ]; then
-        echo "   ⚠️  $list_file not found or not readable — its packages were not processed."
+    if [ ! -f "$list_file" ] || [ ! -r "$list_file" ]; then
+        echo "   ⚠️  $list_file is not a readable file — its packages were not processed."
         record_failure "read $list_file"
         return 0
     fi
@@ -289,8 +299,13 @@ process_pkg_list() {
         # Strip "package:" prefix if you left them in the text file
         pkg="${raw_pkg#package:}"
 
-        # Regex: If it's empty or contains spaces (corrupted line), skip it
+        # Skip blank lines and comments; any other line must be a package name.
+        if [[ "$raw_pkg" != *[![:space:]]* || "$raw_pkg" == "#"* ]]; then
+            continue
+        fi
         if [[ ! "$pkg" =~ ^[a-z0-9._]+$ ]]; then
+            echo "   ⚠️  $list_file line is not a package name: $raw_pkg"
+            record_failure "$list_file line is not a package name: $raw_pkg"
             continue
         fi
 
@@ -481,6 +496,12 @@ run_defensive adb shell settings put global development_settings_enabled 0
 disable_usb_debugging
 
 echo ""
+if [ ${#MANUAL_STEPS[@]} -gt 0 ]; then
+    echo "👉 Still to do by hand:"
+    for step in "${MANUAL_STEPS[@]}"; do
+        echo "   $step"
+    done
+fi
 if [ "$ANY_FAILURE" -eq 1 ]; then
     echo "⚠️  Completed with errors — see the install summary above. Failed steps:"
     for step in "${FAILED_STEPS[@]}"; do
@@ -488,4 +509,4 @@ if [ "$ANY_FAILURE" -eq 1 ]; then
     done
     exit 1
 fi
-echo "🎉 All tasks completed successfully!"
+echo "🎉 No step failed. Finish with the manual step above."

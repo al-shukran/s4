@@ -125,7 +125,7 @@ check baseline "both apps installed" grep -qx com.s4 "$dev/installed"
 
 run radio-fail FAIL_SVC=wifi
 check radio-fail "exit 1" test "$code" -eq 1
-check radio-fail "no success line" bash -c '! grep -q "All tasks completed successfully" <<<"$1"' _ "$out"
+check radio-fail "no success line" bash -c '! grep -q "No step failed" <<<"$1"' _ "$out"
 check radio-fail "failed step named" grep -q "❌ adb shell svc wifi disable" <<<"$out"
 
 run adb-fail FAIL_SETTING=adb_enabled
@@ -185,11 +185,34 @@ check other-build-refused "nothing uninstalled" bash -c '! grep -q "uninstall" "
 
 PREPARE='preinstall com.s4 "$w/apks/app2.apk"; echo x > "$dev/apk/com.s4/split_config.apk"'
 run split-installed
-check split-installed "pinned build is installed" installs 2
+check split-installed "exit 0" test "$code" -eq 0
+check split-installed "both apps are installed in this run" installs 2
+check split-installed "pinned build is now on the phone" cmp -s "$w/apks/app2.apk" "$dev/apk/com.s4/base.apk"
 
 PREPARE='preinstall com.s4 "$w/apks/app2.apk"'
 run unreadable-apk FAIL_PULL=1
-check unreadable-apk "pinned build is installed" installs 2
+check unreadable-apk "exit 0" test "$code" -eq 0
+check unreadable-apk "both apps are installed in this run" installs 2
+check unreadable-apk "pinned build is now on the phone" cmp -s "$w/apks/app2.apk" "$dev/apk/com.s4/base.apk"
+
+# Dhizuku becomes Device Owner only when its pinned build is confirmed.
+owner_step_runs() { grep -q "dpm set-device-owner" "$dev/adb.log"; }
+owner_step_skipped() { ! owner_step_runs; }
+PREPARE='preinstall com.rosan.dhizuku "$w/apks/app1.apk"'
+run dhizuku-pinned
+check dhizuku-pinned "exit 0" test "$code" -eq 0
+check dhizuku-pinned "Device Owner is set" owner_step_runs
+
+PREPARE='echo other build > "$w/other.apk"; preinstall com.rosan.dhizuku "$w/other.apk"'
+run dhizuku-refused FAIL_INSTALL=com.rosan.dhizuku
+check dhizuku-refused "exit 1" test "$code" -eq 1
+check dhizuku-refused "failed step named" says "❌ set Dhizuku as Device Owner"
+check dhizuku-refused "Device Owner is not set" owner_step_skipped
+
+PREPARE='rm "$w/apks/app1.apk"'
+run dhizuku-no-download
+check dhizuku-no-download "exit 1" test "$code" -eq 1
+check dhizuku-no-download "Device Owner is not set" owner_step_skipped
 PREPARE=
 
 # The Device Owner is read from the phone, not from the dpm error text. The
@@ -228,6 +251,22 @@ PREPARE='rm "$w/packages.txt"'
 run list-missing
 check list-missing "exit 1" test "$code" -eq 1
 check list-missing "failed step named" says "❌ read packages.txt"
+
+PREPARE='rm "$w/packages.txt"; mkdir "$w/packages.txt"'
+run list-directory
+check list-directory "exit 1" test "$code" -eq 1
+check list-directory "failed step named" says "❌ read packages.txt"
+
+PREPARE='printf "# comment\n\n  \npackage:com.bloat.one\r\n" > "$w/packages.txt"'
+run list-comments
+check list-comments "exit 0" test "$code" -eq 0
+check list-comments "entry disabled" grep -qx com.bloat.one "$dev/disabled"
+
+PREPARE='printf "com.bloat two\ncom.bloat.one\n" > "$w/packages.txt"'
+run list-invalid-line
+check list-invalid-line "exit 1" test "$code" -eq 1
+check list-invalid-line "failed step named" says "❌ packages.txt line is not a package name: com.bloat two"
+check list-invalid-line "next entry disabled" grep -qx com.bloat.one "$dev/disabled"
 PREPARE=
 
 # Moto G45 control center switch: off only if the switch was read as off.
@@ -269,13 +308,23 @@ run model-unread FAIL_MODEL=1
 check model-unread "exit 1" test "$code" -eq 1
 check model-unread "not reported as another model" says_not "Not a Moto G45"
 
+# USB debugging cannot be read back after the last command, so it is a manual
+# step, never reported as off or done.
+manual="Check that USB debugging is off"
+run adb-sent
+check adb-sent "exit 0" test "$code" -eq 0
+check adb-sent "manual step listed" says "$manual"
+
 # #75: the last command can end non-zero because it closes the connection.
 run adb-closes CLOSE_ADB=1
 check adb-closes "exit 0" test "$code" -eq 0
+check adb-closes "manual step listed" says "$manual"
+check adb-closes "not reported as off" says_not "USB debugging is off;"
 check adb-closes "adb off" grep -qx adb_enabled=0 "$dev/settings"
 LINGER=2
 run adb-closes-late CLOSE_ADB=1
 check adb-closes-late "exit 0" test "$code" -eq 0
+check adb-closes-late "manual step listed" says "$manual"
 # The phone answers the first check only: it is gone before the last step.
 LINGER=1
 PREPARE='echo adb_enabled=0 > "$dev/settings"'
@@ -286,6 +335,12 @@ PREPARE=
 LINGER=0
 run adb-fail-reachable FAIL_SETTING=adb_enabled
 check adb-fail-reachable "failed step named" says "❌ adb shell settings put global adb_enabled 0"
+check adb-fail-reachable "no manual step" says_not "$manual"
+
+# A run with failed steps lists the manual step too.
+run adb-sent-with-failure FAIL_SVC=wifi
+check adb-sent-with-failure "exit 1" test "$code" -eq 1
+check adb-sent-with-failure "manual step listed" says "$manual"
 
 [[ $fails -eq 0 ]] && echo "airgap-test: all passed"
 exit "$fails"
