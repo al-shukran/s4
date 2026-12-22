@@ -45,7 +45,7 @@ To recover the wallet:
 
 2. The result is 16, 20, 24, 28 or 32 bytes of hex. That value IS the BIP-39 entropy.
 
-3. Convert it to the seed words (16 bytes give 12 words, 20 give 15, 24 give 18, 28 give 21, 32 give 24) at iancoleman.io/bip39 ("Raw Entropy" tab), or with:
+3. Convert it to the seed words (16 bytes give 12 words, 20 give 15, 24 give 18, 28 give 21, 32 give 24) at iancoleman.io/bip39 (tick "Show entropy details", paste the hex into "Entropy", click "Hex" and keep Mnemonic Length at "Use Raw Entropy (3 words per 32 bits)"; the words appear under "BIP39 Mnemonic"), or with:
    python -c "from mnemonic import Mnemonic; print(Mnemonic('english').to_mnemonic(bytes.fromhex(input('hex: '))))"
    and paste the hex from step 2.
 

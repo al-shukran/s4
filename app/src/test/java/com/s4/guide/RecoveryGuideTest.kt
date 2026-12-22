@@ -230,6 +230,32 @@ class RecoveryGuideTest {
         assertTrue(entropy.contentEquals(Slip39.combine(shares.take(3))))
     }
 
+    // Step 3's iancoleman.io/bip39 controls, read from the page source (v0.5.6,
+    // 2026-12-22): the "Show entropy details" checkbox (class use-entropy), the
+    // "Entropy" field, the "Hex" entropy type and the Mnemonic Length option
+    // "Use Raw Entropy (3 words per 32 bits)"; the words fill "BIP39 Mnemonic".
+    // The page has no "Raw Entropy" tab. Checked in headless Chrome on the saved
+    // page with the network blocked: S4 entropy of every length gives S4's seed
+    // words; a hex value made only of digits is auto-detected as base 10 (other
+    // words) until "Hex" is clicked. Pinned word for word.
+    private val step3Bip39Controls =
+        "at iancoleman.io/bip39 (tick \"Show entropy details\", paste the hex into \"Entropy\", click \"Hex\" and " +
+            "keep Mnemonic Length at \"Use Raw Entropy (3 words per 32 bits)\"; the words appear under \"BIP39 Mnemonic\"), or with:"
+
+    @Test
+    fun step3_namesTheBip39PageControlsWordForWord() {
+        for ((name, text) in allGuides()) {
+            val step3 = text.substringAfter("\n3. ").substringBefore("\n")
+            val words = if (name == "generic") {
+                "the seed words (16 bytes give 12 words, 20 give 15, 24 give 18, 28 give 21, 32 give 24)"
+            } else {
+                "the ${name.substringBefore(" words")} seed words"
+            }
+            assertEquals(name, "Convert it to $words $step3Bip39Controls", step3)
+            assertFalse(name, text.contains("Raw Entropy\" tab"))
+        }
+    }
+
     // S4-54-05: the guide sends the reader to web pages and pip, so it says to
     // download on an online computer and do every step on one with no network.
     // Checked on 2026-12-22 with the network blocked for every command after

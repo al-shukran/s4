@@ -68,6 +68,18 @@ object RecoveryGuide {
         " Do not enter the shares into a wallet or hardware wallet: one that accepts SLIP-39 shares " +
             "opens a different, empty wallet from them.\n\n"
 
+    /**
+     * Step 3's controls on iancoleman.io/bip39 (v0.5.6, page source read 2026-12-22):
+     * the entropy input sits behind the "Show entropy details" checkbox, and the
+     * Mnemonic Length default "Use Raw Entropy (3 words per 32 bits)" turns the
+     * hex into words unchanged (a word count there hashes it first). "Hex" must be
+     * clicked: the page's auto-detect reads a hex value made only of digits 0-9
+     * as base 10 and shows other words.
+     */
+    private const val BIP39_STEPS =
+        "tick \"Show entropy details\", paste the hex into \"Entropy\", click \"Hex\" and keep Mnemonic Length " +
+            "at \"Use Raw Entropy (3 words per 32 bits)\"; the words appear under \"BIP39 Mnemonic\""
+
     /** Step 3's conversion command; the beneficiary pastes the step 2 hex. */
     private const val CONVERT_COMMAND =
         "   python -c \"from mnemonic import Mnemonic; print(Mnemonic('english').to_mnemonic(bytes.fromhex(input('hex: '))))\"\n" +
@@ -120,7 +132,7 @@ object RecoveryGuide {
         if (passphraseUsed) append(" The BIP-39 passphrase is used only in steps 4 and 5.")
         append(STEP1_NO_WALLET)
         append("2. The result is ${seedWordCount * 4 / 3} bytes of hex. That value IS the BIP-39 entropy.\n\n")
-        append("3. Convert it to the $seedWordCount seed words at $BIP39_TOOL (\"Raw Entropy\" tab), or with:\n")
+        append("3. Convert it to the $seedWordCount seed words at $BIP39_TOOL ($BIP39_STEPS), or with:\n")
         append(CONVERT_COMMAND)
         if (passphraseUsed) {
             append(checkStep("the $seedWordCount seed words, then the passphrase", fingerprint))
@@ -156,7 +168,7 @@ object RecoveryGuide {
         append(" If the wallet has a BIP-39 passphrase, use it only in steps 4 and 5, with the seed words.")
         append(STEP1_NO_WALLET)
         append("2. The result is ${orList(byteCounts)} bytes of hex. That value IS the BIP-39 entropy.\n\n")
-        append("3. Convert it to the seed words (${pairList(byteCounts, wordCounts)}) at $BIP39_TOOL (\"Raw Entropy\" tab), or with:\n")
+        append("3. Convert it to the seed words (${pairList(byteCounts, wordCounts)}) at $BIP39_TOOL ($BIP39_STEPS), or with:\n")
         append(CONVERT_COMMAND)
         append(checkStep("the seed words, then the BIP-39 passphrase (empty if the wallet has none)", "<fingerprint>"))
         append("5. Import the ${orList(wordCounts)} seed words into any BIP-39 wallet, with the passphrase if it has one.\n\n")
