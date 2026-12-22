@@ -28,6 +28,10 @@ The lockout count and deadline are stored in the app's private files, protected 
 
 This holds against someone who can read and write the app's files (for example with root) without using the app's Keystore keys. It does not hold against someone who can run code as the app on an unlocked phone, or who can edit or restore the Android Keystore database. Such a person can use the app's PIN key directly and test PINs outside the app, so the app's lockout is not the barrier there; the phone's lock screen is. Android gives apps no rollback-protected counter, so this limit remains.
 
+## Design limit of the saved-session expiry
+
+The seven-day expiry of a saved stamping session depends on a clock value in the app's private files, so it does not hold against someone who can change those files and the phone clock; opening a session still needs the app PIN and the session code.
+
 ## Verifying a release APK
 
 Every S4 release APK is signed by one key. Its certificate SHA-256 is:
