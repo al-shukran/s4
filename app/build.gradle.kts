@@ -25,12 +25,14 @@ val sourceCommit = providers.exec {
 
 val hostJniDir = layout.buildDirectory.dir("host-jni")
 
-// Builds a host (macOS) dylib of slip39_jni from the vendored sources so the
+// Builds a host (macOS or Linux) library of slip39_jni from the vendored sources so the
 // JVM unit tests can exercise the real native SLIP-39 code (plan Phase 4.1).
 tasks.register<Exec>("buildHostSlip39") {
     workingDir = rootProject.projectDir
     commandLine("bash", "tools/host-jni/build-host.sh", hostJniDir.get().asFile.absolutePath)
     inputs.dir("src/main/cpp")
+    inputs.file(rootProject.file("tools/host-jni/build-host.sh"))
+    inputs.file(rootProject.file("tools/host-jni/jni-includes.sh"))
     outputs.dir(hostJniDir)
 }
 
@@ -128,7 +130,7 @@ android {
 
     testOptions {
         unitTests.all {
-            it.systemProperty("slip39.native.library", hostJniDir.get().asFile.resolve("libslip39_jni.dylib").absolutePath)
+            it.systemProperty("slip39.native.library", hostJniDir.get().asFile.resolve(System.mapLibraryName("slip39_jni")).absolutePath)
         }
     }
 }

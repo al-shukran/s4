@@ -103,10 +103,10 @@ s4/
 ├─ CONTRIBUTING.md           # how to contribute and how to run the checks
 ├─ Makefile                  # build / test / install / screenshot helpers
 ├─ airgap/                   # one-shot phone provisioning (airgap.sh, apps.json, packages.txt)
-├─ .github/workflows/ci.yml  # CI: unit + lint + build (macOS) and instrumented tests (emulator)
+├─ .github/workflows/ci.yml  # CI: unit + lint + build and instrumented tests (emulator)
 ├─ tools/
 │  ├─ start-emulator.sh      # boots the s4_dev AVD when no device is connected
-│  └─ host-jni/build-host.sh # builds a macOS dylib so JVM tests run real native code
+│  └─ host-jni/build-host.sh # builds a host library so JVM tests run real native code
 ├─ app/
 │  ├─ src/main/
 │  │  ├─ java/com/s4/
@@ -134,7 +134,7 @@ Prerequisites: an Android SDK with platform 37 and NDK `29.0.14206865`, and a JD
 | Target | What it does |
 |---|---|
 | `make build` | assemble the debug APK |
-| `make unit` | run the 91 JVM unit tests (real native code via the host dylib) |
+| `make unit` | run the 91 JVM unit tests (real native code via the host library) |
 | `make android-test` | run all instrumented tests (boots the emulator if needed) |
 | `make ui-test` | run only the Compose UI flow tests |
 | `make lint` | Android lint on the debug variant |

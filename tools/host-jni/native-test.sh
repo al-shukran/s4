@@ -10,15 +10,12 @@
 
 set -euo pipefail
 
-if [[ "$(uname -s)" != "Darwin" ]]; then
-    echo "native tests run on macOS hosts only; skipping." >&2
-    exit 0
-fi
-
 mkdir -p "$1"
 OUT_DIR="$(cd "$1" && pwd)"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CPP="$REPO_ROOT/app/src/main/cpp"
+
+source "$REPO_ROOT/tools/host-jni/jni-includes.sh"
 
 SAN=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
@@ -47,7 +44,6 @@ fi
 # The JNI layer against a faked JNIEnv (skipped when one test is named).
 if [[ $# -gt 1 ]]; then exit 0; fi
 
-source "$REPO_ROOT/tools/host-jni/jni-includes.sh"
 OBJ_DIR="$OUT_DIR/rng-obj"
 mkdir -p "$OBJ_DIR"
 for c in "$CPP"/bc-slip39/{encoding,encrypt,mnemonics,rs1024,util}.c \
