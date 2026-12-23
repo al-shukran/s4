@@ -18,6 +18,7 @@ package com.s4.crypto
 
 import android.annotation.SuppressLint
 import com.s4.model.SplitParams
+import com.s4.ui.splitWords
 
 /**
  * Kotlin facade over the JNI bindings to the vendored bc-slip39 C library.
@@ -75,12 +76,13 @@ object Slip39 {
 
     /**
      * Recovers the secret bytes from at least the threshold number of [mnemonics]
-     * (SLIP-39 shares, each a whitespace-delimited phrase).
+     * (SLIP-39 shares, each a whitespace-delimited phrase in any letter case;
+     * the native word lookup knows only lower case).
      *
      * [passphrase] is the SLIP-39 *encryption* passphrase, always `""` for shares
      * created by this app. It is exposed so tests can verify against the official
      * trezor vectors (which use `b"TREZOR"`); it is distinct from the BIP-39
-     * passphrase, which is never sharded.
+     * passphrase, which is never sharded. It is case sensitive and used as given.
      *
      * @throws Slip39Exception with the native error code on a bad share set
      *   (corrupted word, wrong checksum, mismatched identifiers, too few shares).
@@ -89,8 +91,12 @@ object Slip39 {
         require(mnemonics.isNotEmpty()) { "at least one share is required" }
         require(mnemonics.all { it.isNotBlank() }) { "share must not be blank" }
         ensureNativeLoaded()
-        return nativeCombine(mnemonics.toTypedArray(), passphrase)
+        return nativeCombine(mnemonics.map(::normalizeShare).toTypedArray(), passphrase)
     }
+
+    /** Lower case in every locale, with single spaces between the words. */
+    private fun normalizeShare(share: String): String =
+        splitWords(share).joinToString(" ") { it.lowercase() }
 
     /**
      * PBKDF2-HMAC-SHA512, used for the BIP-39 seed derivation

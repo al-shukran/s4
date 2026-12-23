@@ -16,9 +16,12 @@
 
 package com.s4.bip39
 
+import com.s4.crypto.Slip39
 import com.s4.crypto.Slip39Wordlist
 import com.s4.data.session.SessionCodeGenerator
+import com.s4.model.SplitParams
 import com.s4.ui.SeedEntry
+import com.s4.ui.currentTypedWord
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -76,6 +79,19 @@ class LocaleIndependenceTest {
         val word = Slip39Wordlist.words.first { 'i' in it }
         assertTrue(Slip39Wordlist.isValidWord(word.uppercase(Locale.ROOT)))
         assertEquals(Slip39Wordlist.indexOf(word), Slip39Wordlist.indexOf(word.uppercase(Locale.ROOT)))
+    }
+
+    @Test
+    fun sharesInCapitalsRestoreInTurkish() {
+        val secret = ByteArray(32) { (it * 7 + 3).toByte() }
+        val shares = Slip39.split(SplitParams(3, 6), secret).take(3).map { it.uppercase(Locale.ROOT) }
+        assertTrue(shares.any { 'I' in it })
+        assertArrayEquals(secret, Slip39.combine(shares))
+    }
+
+    @Test
+    fun wordSuggestionsWithCapitalIWorkInTurkish() {
+        assertEquals("idea", currentTypedWord("academic IDEA"))
     }
 
     @Test

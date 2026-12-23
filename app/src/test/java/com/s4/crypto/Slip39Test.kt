@@ -20,6 +20,7 @@ import com.s4.bip39.Bip39
 import com.s4.model.SplitParams
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -251,6 +252,69 @@ class Slip39Test {
         }
     }
 
+    // #76: words copied to metal are often in capitals.
+    @Test
+    fun combine_acceptsSharesInAnyLetterCase() {
+        val forms = mapOf<String, (String) -> String>(
+            "upper case" to { it.uppercase() },
+            "capitalized" to { share -> share.split(' ').joinToString(" ") { it.capitalized() } },
+            "last letter upper case" to { share -> share.split(' ').joinToString(" ") { it.dropLast(1) + it.last().uppercaseChar() } },
+            "upper case, uneven spacing" to { share -> share.uppercase().split(' ').joinToString(" \t\n", "  ", " ") },
+        )
+        for (size in listOf(16, 20, 24, 28, 32)) {
+            val secret = ByteArray(size) { (it * 7 + 3).toByte() }
+            val shares = Slip39.split(SplitParams(3, 6), secret)
+            for ((name, form) in forms) {
+                assertArrayEquals("$size bytes, $name", secret, Slip39.combine(shares.take(3).map(form)))
+            }
+            assertArrayEquals("$size bytes, one share in capitals", secret, Slip39.combine(listOf(shares[0], shares[1].uppercase(), shares[2])))
+        }
+    }
+
+    @Test
+    fun combine_givesTheSameErrorInAnyLetterCase() {
+        val secret = ByteArray(32) { (it * 7 + 3).toByte() }
+        val set = Slip39.split(SplitParams(3, 6), secret)
+        val otherSet = Slip39.split(SplitParams(3, 6), secret)
+        val words = set[1].split(' ')
+        val wrongWord = Slip39Wordlist.words[(Slip39Wordlist.indexOf(words.last())!! + 1) % 1024]
+        val bad = mapOf(
+            "too few shares" to listOf(set[0], set[1]),
+            "the same share twice" to listOf(set[0], set[1], set[1]),
+            "a wrong word" to listOf(set[0], (words.dropLast(1) + wrongWord).joinToString(" "), set[2]),
+            "a share of another set" to listOf(set[0], otherSet[1], set[2]),
+        )
+        for ((name, shares) in bad) {
+            val lower = assertThrows(name, Slip39Exception::class.java) { Slip39.combine(shares) }
+            // Only the second share is in capitals, so the pair of equal shares differs in case.
+            val mixed = assertThrows(name, Slip39Exception::class.java) {
+                Slip39.combine(shares.mapIndexed { i, share -> if (i == 1) share.uppercase() else share })
+            }
+            assertEquals(name, lower.code, mixed.code)
+        }
+    }
+
+    // The passphrase is case sensitive: only the share words are put in lower case.
+    @Test
+    fun combine_keepsTheCaseOfThePassphrase() {
+        for (v in vectors.filter { it.secretHex.isNotEmpty() }) {
+            val shares = v.mnemonics.map { it.uppercase() }
+            assertEquals(v.description, v.secretHex, Slip39.combine(shares, "TREZOR").toHex())
+            assertNotEquals(v.description, v.secretHex, Slip39.combine(shares, "trezor").toHex())
+        }
+    }
+
+    @Test
+    fun restoreFromCapitals_keepsTheCaseOfTheBip39Passphrase() {
+        val entropy = ByteArray(32) { (it * 7 + 3).toByte() }
+        val splitFp = Bip39.fingerprint(Bip39.deriveSeed(Bip39.entropyToMnemonic(entropy), "Correct Horse"))
+        val shares = Slip39.split(SplitParams(3, 6), entropy).take(3).map { it.uppercase() }
+        val words = Bip39.entropyToMnemonic(Slip39.combine(shares))
+        assertEquals(splitFp, Bip39.fingerprint(Bip39.deriveSeed(words, "Correct Horse")))
+        assertNotEquals(splitFp, Bip39.fingerprint(Bip39.deriveSeed(words, "correct horse")))
+        assertNotEquals(splitFp, Bip39.fingerprint(Bip39.deriveSeed(words, "CORRECT HORSE")))
+    }
+
     @Test
     fun roundTrip_bip39Words_throughSlip39_allWordCounts() {
         val wordCounts = listOf(12, 15, 18, 21, 24)
@@ -347,6 +411,8 @@ class Slip39Test {
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun String.capitalized(): String = replaceFirstChar { it.uppercaseChar() }
 
     private companion object {
         const val FAILING_PROVIDER = "S4FailingRandom"

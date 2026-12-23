@@ -16,6 +16,7 @@
 
 package com.s4.ui
 
+import com.s4.crypto.Slip39Wordlist
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -63,6 +64,16 @@ class WordCompletionTest {
         assertEquals("alp", currentTypedWord("alpha beta", cursor = 3))
         // Cursor after "be" — the current word is "be".
         assertEquals("be", currentTypedWord("alpha beta", cursor = 8))
+    }
+
+    // #76: the Restore suggestions are the list words that start with this word.
+    @Test
+    fun currentTypedWord_ignoresLetterCase() {
+        val expected = Slip39Wordlist.words.filter { it.startsWith("ac") }
+        for (typed in listOf("ac", "Ac", "AC", "ACADEMIC AC", "Academic\nAc")) {
+            assertEquals(typed, "ac", currentTypedWord(typed))
+            assertEquals(typed, expected, Slip39Wordlist.words.filter { it.startsWith(currentTypedWord(typed)) })
+        }
     }
 
     // ---- completeWord ----
