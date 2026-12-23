@@ -18,7 +18,9 @@ package com.s4
 
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
 import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * #25, #30: every build input is pinned by hash, and a release APK can be tied
@@ -137,6 +139,29 @@ class BuildInputsTest {
         } finally {
             tools.deleteRecursively()
         }
+    }
+
+    /** The release check's list, applied to the source manifests of every shipped source set. */
+    @Test
+    fun manifestsRequestOnlyThePermissionsTheReleaseCheckAllows() {
+        val script = File(root, "tools/release/verify-release.sh").readText()
+        val list = Regex("""(?ms)^ALLOWED_PERMISSIONS=\(\n(.*?)^\)""").find(script)?.groupValues?.get(1)
+        val allowed = list.orEmpty().split(Regex("""\s+""")).filter { it.isNotEmpty() }.toSet()
+        assertTrue("ALLOWED_PERMISSIONS must be readable from verify-release.sh", allowed.isNotEmpty())
+
+        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        val requested = File(root, "app/src").listFiles()!!
+            .filterNot { it.name.startsWith("test") || it.name.startsWith("androidTest") }
+            .map { File(it, "AndroidManifest.xml") }.filter { it.isFile }
+            .flatMap { manifest ->
+                val elements = factory.newDocumentBuilder().parse(manifest).getElementsByTagName("*")
+                (0 until elements.length).map { elements.item(it) as Element }
+                    .filter { it.tagName == "uses-permission" || it.tagName.startsWith("uses-permission-sdk-") }
+                    .map { it.getAttributeNS("http://schemas.android.com/apk/res/android", "name") }
+            }
+        assertTrue("no permission request found, so the manifests were not read", requested.isNotEmpty())
+        val unexpected = requested.filterNot { it in allowed }
+        assertTrue("permissions outside ALLOWED_PERMISSIONS: $unexpected", unexpected.isEmpty())
     }
 
     @Test
