@@ -571,6 +571,21 @@ class PinStoreTest {
     }
 
     @Test
+    fun `a replaced throttle record cannot be put back and fails closed`() {
+        pinStore.savePin(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), 1000, PinManager.DEFAULT_ALGORITHM)
+        pinStore.incrementPinFailedAttempts()
+        val kept = prefs.getString("pin_throttle", null)!!
+        pinStore.incrementPinFailedAttempts()
+
+        // The key that tagged the kept record was deleted by the later write.
+        prefs.edit().putString("pin_throttle", kept).commit()
+
+        assertEquals(PinLockoutPolicy.MAX_LOCKOUT_ATTEMPTS, pinStore.getPinFailedAttempts())
+        assertEquals("fail closed is the longest lockout (S4-53-02)", PinLockoutPolicy.MAX_LOCKOUT_MS, pinStore.getPinLockoutRemainingMs())
+        assertTrue(store.consumeTamperFlag())
+    }
+
+    @Test
     fun `an edited clock anchor fails the lockout closed`() {
         repeat(PinLockoutPolicy.MAX_ATTEMPTS) { pinStore.recordFailedPinAttempt() }
         assertTrue(pinStore.getPinLockoutRemainingMs() > 0L)
