@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.s4.ui.ActionButton
+import com.s4.ui.ShieldDialogWindow
 import com.s4.ui.theme.S4Theme
 import com.s4.ui.theme.S4Type
 import com.s4.ui.theme.pressScale
@@ -184,8 +185,8 @@ const val CLEAR_AIR_DIALOG_SURFACE = "clearAirDialogSurface"
 
 /**
  * The Clear Air dialog: title, text, an optional field, then the confirm
- * capsule above a text action. A dialog with a text field must call
- * ShieldDialogWindow() in [content].
+ * capsule above a text action. It shields its own window with
+ * [ShieldDialogWindow], so callers do not.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -207,6 +208,7 @@ fun ClearAirDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ShieldDialogWindow()
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(colors.scrimAlpha) }
         Surface(
