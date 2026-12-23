@@ -21,6 +21,7 @@ import com.s4.crypto.Slip39
 import com.s4.model.SplitParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -306,9 +307,11 @@ class RecoveryGuideTest {
     // master fingerprint, another hash). Step 4 prints the same value with
     // python-mnemonic. Checked offline on 2026-12-22 for every seed length, with
     // no passphrase and with a non-ASCII passphrase holding quotes: the command
-    // printed Bip39.fingerprint each time. Pinned word for word.
+    // printed Bip39.fingerprint each time. Pinned word for word. The .lower() on
+    // the words (#78) came later and was run with a stand-in for python-mnemonic
+    // that has the same to_seed (NFKD, then PBKDF2-HMAC-SHA512, 2048 rounds).
     private val checkCommand =
-        "   python -c \"import hashlib; from mnemonic import Mnemonic; w = ' '.join(input('words: ').split()); " +
+        "   python -c \"import hashlib; from mnemonic import Mnemonic; w = ' '.join(input('words: ').lower().split()); " +
             "print(hashlib.sha256(Mnemonic.to_seed(w, input('passphrase: '))).hexdigest()[:16])\"\n"
 
     private fun step4(enter: String, fingerprint: String) =
@@ -336,6 +339,18 @@ class RecoveryGuideTest {
         )
     }
 
+    // #78: S4 reads the words in any letter case, so the command does too. The
+    // passphrase is case sensitive and goes in as typed.
+    @Test
+    fun step4_putsTheWordsButNotThePassphraseInLowerCase() {
+        for ((name, text) in allGuides()) {
+            val command = step4Of(text).lines().single { "python -c" in it }
+            assertTrue("$name: $command", "input('words: ').lower().split()" in command)
+            assertTrue("$name: $command", "Mnemonic.to_seed(w, input('passphrase: '))" in command)
+            assertEquals("$name: $command", 1, Regex("lower").findAll(command).count())
+        }
+    }
+
     @Test
     fun noGuide_saysAWalletShowsTheFingerprint() {
         val claim = Regex("(?i)fingerprint you should see|wallet (will )?(show|display)s?[^.]*fingerprint")
@@ -350,6 +365,11 @@ class RecoveryGuideTest {
         val words = (List(11) { "abandon" } + "about")
         assertEquals(PY_FP_EMPTY, Bip39.fingerprint(Bip39.deriveSeed(words, "")))
         assertEquals(PY_FP_TREZOR, Bip39.fingerprint(Bip39.deriveSeed(words, "TREZOR")))
+        for (typed in listOf(words.map { it.uppercase() }, words.map { it.replaceFirstChar(Char::uppercaseChar) })) {
+            assertEquals(PY_FP_EMPTY, Bip39.fingerprint(Bip39.deriveSeed(typed, "")))
+            assertEquals(PY_FP_TREZOR, Bip39.fingerprint(Bip39.deriveSeed(typed, "TREZOR")))
+        }
+        assertNotEquals(PY_FP_TREZOR, Bip39.fingerprint(Bip39.deriveSeed(words, "trezor")))
     }
 
     // Where else: user-facing text outside the guide must not send a

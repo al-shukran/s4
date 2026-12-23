@@ -50,7 +50,7 @@ To recover the wallet:
    and paste the hex from step 2.
 
 4. Check the words with the Python tools (wallets do not show this check). Run:
-   python -c "import hashlib; from mnemonic import Mnemonic; w = ' '.join(input('words: ').split()); print(hashlib.sha256(Mnemonic.to_seed(w, input('passphrase: '))).hexdigest()[:16])"
+   python -c "import hashlib; from mnemonic import Mnemonic; w = ' '.join(input('words: ').lower().split()); print(hashlib.sha256(Mnemonic.to_seed(w, input('passphrase: '))).hexdigest()[:16])"
    and enter the seed words, then the BIP-39 passphrase (empty if the wallet has none). It must print <fingerprint>, the fingerprint S4 showed. If it prints anything else, a word or the passphrase is wrong.
 
 5. Import the 12, 15, 18, 21 or 24 seed words into any BIP-39 wallet, with the passphrase if it has one.

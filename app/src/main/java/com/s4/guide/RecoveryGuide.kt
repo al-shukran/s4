@@ -88,9 +88,10 @@ object RecoveryGuide {
     /**
      * Step 4's check: prints S4's fingerprint, the first 16 hex characters of
      * SHA-256 of the BIP-39 seed ([Bip39.fingerprint]). Wallets do not show it.
+     * Like S4, it puts the words, never the passphrase, in lower case first.
      */
     private const val CHECK_COMMAND =
-        "   python -c \"import hashlib; from mnemonic import Mnemonic; w = ' '.join(input('words: ').split()); " +
+        "   python -c \"import hashlib; from mnemonic import Mnemonic; w = ' '.join(input('words: ').lower().split()); " +
             "print(hashlib.sha256(Mnemonic.to_seed(w, input('passphrase: '))).hexdigest()[:16])\"\n"
 
     private fun checkStep(enter: String, fingerprint: String): String =
