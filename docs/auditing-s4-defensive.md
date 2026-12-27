@@ -4,7 +4,7 @@ Repeatable checklist for a defensive audit of S4. Every check reads something th
 
 ## 1. Purpose
 
-S4 is an offline Android app. It splits a BIP-39 seed phrase into SLIP-39 shares, and it restores the phrase from enough of them. The split and the restore run in vendored C code behind a small JNI bridge. S4 has no network permission. It keeps secrets only in memory, with two exceptions: a check value of the PIN, and saved shares for metal stamping, which the owner must ask for and which end after seven days. The folder `airgap/` holds the script that prepares the phone.
+S4 is an offline Android app. It splits a BIP-39 seed phrase into SLIP-39 shares, and it restores the phrase from enough of them. The split and the restore run in vendored C code behind a small JNI bridge. S4 has no network permission. It keeps secrets only in memory, with two exceptions: a check value of the PIN, and saved shares for metal stamping, which the owner must ask for and which end after seven days.
 
 The audit answers one question: **which protections against a lost seed, a leaked secret and a wrong app on the phone are shown to be in place at this commit, which are not, and which did nobody check?**
 
@@ -20,7 +20,7 @@ A Test row names a test class, such as `Slip39Test`, or one test of a class, suc
 | Fixed checks | The checks are the rows of section 5. Nobody adds, drops or rewords a check during a run. A missing check goes into the report under Proposed Checks and enters this file through a pull request. |
 | Read-only | No commit, push, tag, workflow run or setting change. Builds and tests run in a separate clean worktree. |
 | Secrets | Never open, request, print or copy a seed phrase, a share, a passphrase, a PIN, a signing key, a keystore or a CI secret. Secrets are checked by name only. |
-| Phones | No phone and no emulator. The audit installs nothing and never runs `airgap/airgap.sh`. |
+| Phones | No phone and no emulator. The audit installs nothing. |
 | Results | Results stay outside the repository. |
 | Disclosure | A fail that may be a vulnerability goes through the private report form in the Security tab of this repository. It appears in no issue, pull request, commit message, branch name or test before a release fixes it. |
 | Stop | A question that only an attack, a phone, the Android Keystore of a phone or a live service could answer is `not checked`. Record it and go on. |
@@ -69,7 +69,7 @@ CI has already run the tests and the scanners. The checks read those runs; nobod
 
 | Run | Where | What it shows |
 |---|---|---|
-| R1 | `ci.yml` | Job `Unit tests · lint · build`: the tests of the provisioning script and of the release check, the native tests under AddressSanitizer and UndefinedBehaviorSanitizer, the unit tests with the real native code, lint, the debug build and an unsigned release build. Job `Instrumented tests (emulator)`: the tests on an Android 15 emulator. Job `pr-ok`: both succeeded. |
+| R1 | `ci.yml` | Job `Unit tests · lint · build`: the tests of the release check, the native tests under AddressSanitizer and UndefinedBehaviorSanitizer, the unit tests with the real native code, lint, the debug build and an unsigned release build. Job `Instrumented tests (emulator)`: the tests on an Android 15 emulator. Job `pr-ok`: both succeeded. |
 | R2 | CodeQL, set up in the repository settings | The analysis of the C and C++ code and of the workflows. |
 | R3 | `release.yml` | The newest release: the check of the tag, the signed build, the checks of the APK and the publication. |
 
@@ -154,7 +154,6 @@ find_at() {  # find_at <commit> <name>
     pending)     re='PendingIntent\.get|FLAG_(IM)?MUTABLE' ;;
     network)     re='java\.net|javax\.net|Socket\(|WebView|DownloadManager|okhttp|io\.ktor|permission\.INTERNET|sys/socket'; in+=(app/build.gradle.kts app/src/main/AndroidManifest.xml 'app/src/main/cpp/*') ;;
     spawn)       re='Runtime\.getRuntime|ProcessBuilder|providers\.exec|commandLine\('; in+=('*.gradle.kts') ;;
-    device)      re='adb (shell|install|-s)|run_defensive|curl |eval '; in=(airgap/airgap.sh) ;;
     debug-only)  re='BuildConfig\.DEBUG|FLAG_DEBUGGABLE|[iI]sDebuggable' ;;
     suppress)    re='@(file:)?Suppress(Lint)?\(|tools:ignore|lint-baseline|disable *[+=(]|#pragma|NOLINT|no_sanitize|-Wno-'; in+=('app/src/main/*.xml' 'app/src/main/cpp/*' app/build.gradle.kts tools/host-jni) ;;
     skip)        re='@(Ignore|Disabled|SdkSuppress|RequiresDevice|FlakyTest)|[aA]ssum(e|ption)[A-Z.(]|excludeTest|ignoreFailures|notClass'; in=('app/src/test/*' 'app/src/androidTest/*' '*.gradle.kts' .github/workflows tools) ;;
@@ -389,20 +388,7 @@ upstream() {  # upstream <folder>: for each vendored file, the number of lines t
 | SCR-08 | Review | Does every line of search `saved` keep only a choice or a number, never a typed secret? | Search `saved` |
 | SCR-09 | Review | Does every line of search `tree` give a fixed text and no secret? | Search `tree` |
 
-### 5.15 PRO: Phone Provisioning
-
-| ID | Kind | What must hold | Answer from |
-|---|---|---|---|
-| PRO-01 | Guard | The script refuses a wrong entry before it touches the phone, installs only the listed files, makes only the listed Dhizuku the Device Owner, and ends with an error when a step failed. | R1 step `Airgap provisioning tests and release pins` succeeded; `tools/airgap/airgap-test.sh` exits 0 with the last line `airgap-test: all passed` |
-| PRO-02 | Guard | The pin check still finds a wrong address, checksum or version. | The same step; `tools/airgap/check-pins-test.sh` exits 0 with the last line `check-pins-test: all passed` |
-| PRO-03 | Guard | S4 and Airgate are listed with the address and the checksum of their newest release. | `CI=true tools/airgap/check-pins.sh` exits 0 |
-| PRO-04 | Guard | Every app in the list has an HTTPS address on GitHub and a SHA-256 checksum. | `jq 'all(.[]; (.url \| startswith("https://github.com/")) and (.checksum \| test("^sha256:[0-9a-f]{64}$")))' airgap/apps.json` prints `true` |
-| PRO-05 | Review | Does the script compare the checksum of a downloaded file before it installs it, and leave out a file that differs? | `airgap/airgap.sh`, part "DOWNLOAD & CHECKSUM VERIFICATION" |
-| PRO-06 | Review | Is every value in a line of search `device` fixed in the script, or checked against a pattern before it reaches the shell of the phone? | Search `device` |
-| PRO-07 | Review | Do the documents name what the script does and what stays to be done by hand? | `airgap/README.md`, `README.md`; `airgap/airgap.sh` |
-| PRO-08 | Diff | Every app, checksum and package name changed since `BASE` was meant, and its pull request names the source. | `git diff "$BASE" "$COMMIT" -- airgap` |
-
-### 5.16 TST: Health of the Evidence
+### 5.15 TST: Health of the Evidence
 
 | ID | Kind | What must hold | Answer from |
 |---|---|---|---|
@@ -420,11 +406,11 @@ c_files() {  # c_files <file>: the C files that a build file names.
 }
 ```
 
-### 5.17 DOC: Claims
+### 5.16 DOC: Claims
 
 | ID | Kind | What must hold | Answer from |
 |---|---|---|---|
-| DOC-01 | Review | Does every security claim in the public documents have a passing check here? One row for each claim. A claim with no check is a fail. | `README.md`, `SECURITY.md`, `about.md`, `user-guide.md`, `airgap/README.md` |
+| DOC-01 | Review | Does every security claim in the public documents have a passing check here? One row for each claim. A claim with no check is a fail. | `README.md`, `SECURITY.md`, `about.md`, `user-guide.md` |
 | DOC-02 | Test | The documents send the reader to no tool or wallet that restores a seed in another way than the guide. | `RecoveryGuideTest.userDocs_doNotSendTheReaderToAnySlip39ToolOrAWallet` |
 | DOC-03 | Guard | `SECURITY.md` names the signer that the release check uses. | `git grep -c "$(tr -d '[:space:]' < tools/release/signing-cert.sha256)" "$COMMIT" -- SECURITY.md` prints one line that ends in `:1` |
 | DOC-04 | Review | Do the release steps in `CONTRIBUTING.md` match the workflow? | `CONTRIBUTING.md`, `.github/workflows/release.yml` |
@@ -443,7 +429,6 @@ In each area the checks look at four things. `not checked` stands where no check
 | PIN, lockout and saved sessions (PIN, SES) | PIN-02, PIN-03, PIN-05, PIN-06, PIN-07, PIN-08, SES-01, SES-06, SES-09 | PIN-04, PIN-11, PIN-12, SES-05 | PIN-01, PIN-13, SES-02, SES-03, SES-04, SES-07, SES-08 | PIN-09, PIN-10, SCN-01 |
 | Android platform: manifest, backup and logs (AND) | AND-04, AND-05, AND-06, AND-07 | AND-05, AND-06 | AND-01, AND-02, AND-03, AND-09, AND-10 | AND-08, SCN-01, SCN-02 |
 | Android platform: clipboard, keyboard and screenshots (SCR) | SCR-02, SCR-03, SCR-06 | SCR-04 | SCR-01, SCR-05, SCR-07, SCR-08, SCR-09 | SCN-01 |
-| Phone provisioning (PRO) | PRO-06 | PRO-01, PRO-04, PRO-05 | PRO-03, PRO-07, PRO-08 | PRO-02 |
 | Supply chain and release (GOV, SCN, SUP, REL) | GOV-01, GOV-02, GOV-03, GOV-04, GOV-05, GOV-06, GOV-11, SUP-07, SUP-09, REL-01, REL-03 | SUP-08, REL-05, REL-06 | SUP-01, SUP-02, SUP-03, SUP-04, SUP-05, SUP-06, SUP-10, SUP-11, REL-04, REL-09, GOV-07 | SCN-01, SCN-02, SCN-03, SCN-04, SCN-05, GOV-08, GOV-09, GOV-10, REL-02, REL-07, REL-08 |
 | Side channels | PIN-02, PIN-03 | `not checked`: the length of an input is no secret here | PIN-01, PIN-09, PIN-10 | `not checked`: no tool here measures time (LIM-03) |
 
@@ -460,7 +445,7 @@ A path passes only when every check in its row passes. One failed check fails th
 | Storage: PIN, keys, lockout and saved shares | `data/`, `model/` | STO-01, STO-02, STO-03, STO-04, STO-05, STO-06, STO-07, STO-08, STO-09, STO-10, STO-11, PIN-01, PIN-02, PIN-03, PIN-04, PIN-05, PIN-06, PIN-07, PIN-08, PIN-09, PIN-10, PIN-11, PIN-12, PIN-13, SES-01, SES-02, SES-03, SES-04, SES-05, SES-06, SES-07, SES-08, SES-09 | STO-01, STO-02, STO-03, STO-05, STO-06, STO-07, PIN-01, PIN-02, PIN-03, PIN-04, PIN-05, PIN-06, PIN-07, PIN-09, PIN-11, SES-01, SES-02, SES-03, SES-04, SES-05, SES-06, SES-07 (R1). STO-04 has a test, but R1 skips it (LIM-05) |
 | Recovery: a wrong share is refused with a reason, the guide states the real numbers, and every way to lose access is named | `guide/`, `crypto/` | REC-01, REC-02, REC-03, REC-04, REC-05, REC-06, REC-07, SPL-03, SPL-04 | REC-01, REC-02, REC-03, REC-04, REC-05, REC-06, SPL-03, SPL-04 (R1) |
 | No network and no backup of secrets | `app/src/main/AndroidManifest.xml`, `app/src/main/res/xml/` | AND-01, AND-02, AND-03, AND-04, AND-05, AND-06, AND-07, AND-08, AND-09, AND-10, REL-05, REL-08 | AND-01, AND-04, AND-09, REL-05 (R1), REL-08 (R3) |
-| The published APK is the signed one, and provisioning installs only pinned APKs | `.github/workflows/release.yml`, `tools/release/`, `airgap/airgap.sh`, `airgap/apps.json` | REL-01, REL-02, REL-03, REL-04, REL-05, REL-06, REL-07, REL-08, REL-09, PRO-01, PRO-02, PRO-03, PRO-04, PRO-05, PRO-06, PRO-07, PRO-08, SUP-01, SUP-05, SUP-07, GOV-04, GOV-05, GOV-06, GOV-07 | REL-05, REL-06, SUP-01, SUP-05, SUP-07, PRO-01, PRO-02, PRO-03 (R1), REL-08 (R3) |
+| The published APK is the signed one | `.github/workflows/release.yml`, `tools/release/` | REL-01, REL-02, REL-03, REL-04, REL-05, REL-06, REL-07, REL-08, REL-09, SUP-01, SUP-05, SUP-07, GOV-04, GOV-05, GOV-06, GOV-07 | REL-05, REL-06, SUP-01, SUP-05, SUP-07 (R1), REL-08 (R3) |
 
 ### 6.3 Checks That Are Easy to Leave Out
 
@@ -480,7 +465,6 @@ An audit that asks only how a secret could leave the app misses these rows. The 
 | SES-03, SES-04, SES-05, SES-07, SES-08 | Expiry while the app is closed, whole saves, damaged sessions, erasing on request, what a session holds |
 | AND-06, AND-07, AND-08, AND-09, AND-10 | What each receiver can do, pending intents, logs, the native library for each phone, manifest changes |
 | SCR-06, SCR-08, SCR-09 | The question before all shares are copied, state that outlives a screen, texts for accessibility services |
-| PRO-02, PRO-03, PRO-04, PRO-08 | The self-test of the pin check, S4 and Airgate at their newest release, a checksum for every app, changes of the list |
 | TST-01, TST-02, TST-03, TST-04, TST-05, TST-06, TST-07 | The evidence itself: tests that ran, none switched off, the same native code in the tests and in the app |
 | DOC-02, DOC-03, DOC-04 | Tools that the documents name, the published signer, the release steps |
 
@@ -498,12 +482,11 @@ A pass shows that a named protection was in place at `COMMIT` and gave the state
 | LIM-06 | How far the limits go that `SECURITY.md` states for someone who controls the unlocked phone. | Only an attack on a phone could measure it |
 | LIM-07 | The behaviour on other Android versions and phones, with other keyboards, clipboards and accessibility services. | The emulator has one version and its own keyboard. SCR-04 and SCR-05 show what S4 asks for, not what another app does |
 | LIM-08 | That Android leaves the stored values out of a real move to a new phone. | AND-01 reads the rules. A move needs two phones |
-| LIM-09 | What the provisioning script does on a real phone. | Its tests use stand-ins for `adb`, `curl` and `gh` |
 | LIM-10 | That the outside tools in the recovery guide can still be downloaded and still give the same result. | The tests follow the steps with their own code. An heir needs the real tools |
 | LIM-11 | That the published APK holds only what the source says. | Its signature and its source commit are checked. Nobody compares it with a second build |
 | LIM-12 | That longer fuzzing finds nothing. | NAT-02 runs a fixed number of rounds in each CI run |
 | LIM-13 | That a tool searches the Kotlin code for security errors. | CodeQL is set up for the native code and the workflows. Lint and the guards read Kotlin |
-| LIM-14 | That the libraries, the actions, the build tools and the listed apps are honest and free of defects. | A checksum shows that a file is the expected one, not its quality |
+| LIM-14 | That the libraries, the actions and the build tools are honest and free of defects. | A checksum shows that a file is the expected one, not its quality |
 | LIM-15 | That no library has a vulnerability. | A scanner knows only published ones, and only for the libraries it is told about (SCN-05) |
 | LIM-16 | Any setting before or after the moment it was read. | An administrator can change it at any time |
 | LIM-17 | That a reader saw everything. | A Review check depends on who reads. The second reader makes a mistake less likely, not impossible |
@@ -560,7 +543,7 @@ ids() { grep -owE '[A-Z]{3}-[0-9]{2}' | grep -vx 'BIP-39' | sort -u; }
 checks() { sed -n '/^## 5\./,/^## 6\./p' "$P"; }
 
 # Every path exists, from the root or from the package folder of the app.
-grep -oE '(^|[ `"])(\.github|airgap|app|docs|gradle|tools|bip39|crypto|data|guide|model|ui)/[A-Za-z0-9_.*/-]*' "$P" | sed -E 's/^[ `"]//; s/[.]$//' | sort -u | grep -vE '^app/src/(debug|release)$' |
+grep -oE '(^|[ `"])(\.github|app|docs|gradle|tools|bip39|crypto|data|guide|model|ui)/[A-Za-z0-9_.*/-]*' "$P" | sed -E 's/^[ `"]//; s/[.]$//' | sort -u | grep -vE '^app/src/(debug|release)$' |
   while IFS= read -r p; do [ -n "$(git ls-files -- "$p" "app/src/main/java/com/s4/$p" | head -1)" ] || echo "no such path: $p"; done
 
 # Every test class and every single test of a Test row exists.
@@ -577,7 +560,7 @@ done
 # Every used ID is defined once, and every check appears in section 6.
 rows() { sed '/^## 6\./,/^## 7\./d' "$P" | grep -oE '^\| [A-Z]{3}-[0-9]{2} \|'; }
 rows | sort | uniq -d | sed 's/^/defined twice: /'
-comm -23 <(ids < "$P") <(rows | ids) | sed 's/^/not defined: /'
+comm -23 <(sed '/^### Revision History/,$d' "$P" | ids) <(rows | ids) | sed 's/^/not defined: /'
 comm -13 <(sed -n '/^### 6\.1/,/^### 6\.2/p' "$P" | ids) <(rows | ids) | grep -v '^LIM' | sed 's/^/not in section 6.1: /'
 
 # Every named search exists and runs.
@@ -588,7 +571,7 @@ checks | grep -oE '[Ss]earch `[a-z-]+`' | grep -oE '`[a-z-]+`' | tr -d '`' | sor
 ## 10. Maintenance
 
 - A pull request that renames or removes a test, script, workflow job or setting named here updates the row in the same pull request.
-- A new native function, secret field, stored value, window, copy button, receiver, permission, exported component, random value, app in `airgap/apps.json` or workflow trigger needs a row, or a named search or a guard test that finds it.
+- A new native function, secret field, stored value, window, copy button, receiver, permission, exported component, random value or workflow trigger needs a row, or a named search or a guard test that finds it.
 - A fixed finding gets its regression test first. It gets a row here only when no row covers its class. The row names the test and describes no attack.
 - An ID is never given to another check. A removed check stays in the revision history with its reason.
 - This file is public. It holds no audit result, no unfixed finding, no advisory text and no input that breaks something.
@@ -598,3 +581,4 @@ checks | grep -oE '[Ss]earch `[a-z-]+`' | grep -oE '`[a-z-]+`' | tr -d '`' | sor
 | Revision | Date | Change |
 |---|---|---|
 | 1 | 2026-12-27 | First version |
+| 2 | 2026-12-27 | Removed PRO-01, PRO-02, PRO-03, PRO-04, PRO-05, PRO-06, PRO-07, PRO-08, the search `device` and LIM-09: S4 no longer holds a script or an app list that prepares a phone, so there is nothing left for them to check. The self-check of section 9 leaves this history out when it looks for undefined IDs, so that a removed ID can be named here. |

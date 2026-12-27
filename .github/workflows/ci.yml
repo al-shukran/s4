@@ -15,7 +15,6 @@ on:
       - 'gradle/libs.versions.toml'
       - 'Makefile'
       - 'tools/**'
-      - 'airgap/**'
       - '.github/workflows/**'
   pull_request:
 
@@ -52,7 +51,7 @@ jobs:
             git rev-parse --verify --quiet HEAD^2 >/dev/null
             changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- \
               app/ gradle/ gradle.properties build.gradle.kts settings.gradle.kts \
-              settings-gradle.lockfile Makefile tools/ airgap/ .github/workflows/)
+              settings-gradle.lockfile Makefile tools/ .github/workflows/)
             [[ -n "$changed" ]] || relevant=false
           fi
           echo "relevant=$relevant" | tee -a "$GITHUB_OUTPUT"
@@ -68,17 +67,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Cheap checks first. check-pins.sh fails when airgap/apps.json does not
-      # pin the latest published S4 and Airgate releases.
-      - name: Airgap provisioning tests and release pins
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash -n airgap/airgap.sh
-          bash tools/airgap/airgap-test.sh
-          bash tools/airgap/check-pins-test.sh
-          bash tools/airgap/check-pins.sh
-
+      # Cheap checks first.
       - name: Release check tests
         run: bash tools/release/verify-release-test.sh
 
