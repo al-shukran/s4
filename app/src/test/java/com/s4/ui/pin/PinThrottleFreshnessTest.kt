@@ -379,6 +379,59 @@ class PinThrottleFreshnessTest {
         assertEquals(1, prefs.commits - before)
     }
 
+    // --- #85: time that passed since a reboot stays counted ---
+
+    @Test
+    fun `a lockout keeps counting down across app restarts after a reboot`() {
+        failUntil(repo(), PinLockoutPolicy.MAX_ATTEMPTS)
+        val full = repo().getPinLockoutRemainingMs()
+
+        elapsed = 500L // reboot
+        assertEquals("a reboot does not shorten the lockout", full, repo().getPinLockoutRemainingMs())
+        elapsed += 10_000L
+        assertEquals(full - 10_000L, repo().getPinLockoutRemainingMs())
+        elapsed += 5_000L
+        assertEquals(full - 15_000L, repo().getPinLockoutRemainingMs())
+
+        elapsed = 100L // another reboot never counts more than the time that passed
+        val left = repo().getPinLockoutRemainingMs()
+        assertTrue("was $left ms", left in full - 15_000L..full)
+        elapsed += left - 1L
+        assertEquals(1L, repo().getPinLockoutRemainingMs())
+        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, repo().getPinFailedAttempts())
+        assertFalse(ProtectedPrefsStore.consumeProcessTamperFlag())
+    }
+
+    @Test
+    fun `the clock value is stored once after a reboot, in one commit with the throttle record`() {
+        failUntil(repo(), PinLockoutPolicy.MAX_ATTEMPTS)
+        val clockValue = prefs.getString("monotonic_clock", null)
+        val throttle = prefs.getString("pin_throttle", null)
+        val before = prefs.commits
+
+        elapsed = 500L // reboot
+        repeat(3) {
+            repo().getPinLockoutRemainingMs()
+            elapsed += 1_000L
+        }
+
+        assertEquals(1, prefs.commits - before)
+        assertFalse(clockValue == prefs.getString("monotonic_clock", null))
+        assertFalse(throttle == prefs.getString("pin_throttle", null))
+    }
+
+    @Test
+    fun `a failed write of the clock value after a reboot does not shorten the lockout`() {
+        failUntil(repo(), PinLockoutPolicy.MAX_ATTEMPTS)
+        val full = repo().getPinLockoutRemainingMs()
+        prefs.failingCommits = setOf(prefs.commits + 1)
+
+        elapsed = 500L // reboot
+        assertEquals(full, repo().getPinLockoutRemainingMs())
+        assertEquals(full, repo().getPinLockoutRemainingMs())
+        assertEquals(PinLockoutPolicy.MAX_ATTEMPTS, repo().getPinFailedAttempts())
+    }
+
     @Test
     fun `an unusable Keystore locks for now without writing or reading as tampered`() {
         val r = repo()
