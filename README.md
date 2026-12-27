@@ -4,7 +4,7 @@
 
 S4 (Shamir's Secret Sharing Scheme) is the backup half of a personal, fully offline cold-storage setup. It turns a crypto wallet's **BIP-39 seed phrase** into **SLIP-39 mnemonic shares** — real English words you can write on paper, never hex — restores the exact seed from any T of N shares, and prints a plain-language **Recovery Guide** a beneficiary can follow decades later with no app and no crypto knowledge. Everything runs on the phone with no network access.
 
-This tool is built for one specific deployment: a dedicated, air-gapped Motorola phone that runs **AirGap Vault** as its cold wallet and is hardened so it **factory-resets itself under coercion**. S4 is the layer that guarantees the wallet survives that reset — its paper shares are the only durable copy of the seed.
+This tool is built for one specific deployment: a dedicated, air-gapped Motorola phone that runs **AirGap Vault** as its cold wallet and is hardened so it **factory-resets itself under coercion**. S4 is the layer that guarantees the wallet survives that reset — its paper shares are the only durable copy of the seed. This repository does not set up or check that wipe, and S4 itself does not wipe the phone.
 
 Status: **implemented and verified.** 190+ JVM unit tests (including 60+ PIN/lockout/monotonic-clock/PinStore/PinGate and 40+ stamping-session codec/store/generator tests) and 40+ instrumented tests pass against the real native crypto, and lint is clean. The non-technical user manual lives in `about.md`.
 
@@ -27,18 +27,6 @@ The split screen: enter a seed phrase (or raw entropy), add an optional BIP-39 p
 Regenerate the screenshots with `make screens` and `make screens-dark` (the app's FLAG_SECURE blocks `adb screencap`, so these use the emulator's own screenshot instead). A step-by-step, picture-by-picture walkthrough of every screen lives in `user-guide.md`.
 
 ## The setup
-
-The phone is provisioned once by `airgap/airgap.sh`, run from a laptop over ADB. The script installs the apps listed in `airgap/apps.json` with SHA-256 checksum verification, sets **Dhizuku** as Device Owner, force-stops and disables or uninstalls bloatware (`airgap/packages.txt`, `airgap/uninstall.txt`), kills radios (Wi-Fi, Bluetooth, data, NFC) and enables airplane mode, and disables background scanning.
-
-### After the script: configure the failsafe
-
-1. Open the **Dhizuku** app, tap "Application Management", and check "Allow Dhizuku Access" for the **"Island - Mobile"** app — the stealth/fake name for **Android AntiForensic Tools**.
-2. Open the "Island - Mobile" app (Android AntiForensic Tools). Uncheck "Auto Update" so it stops nagging for updates.
-3. Tap "Activate the Accessibility services" → **Permission Settings** → check **Admin Rights**, **Dhizuku**, and **Accessibility Service** (this opens Android's Accessibility settings, where you allow "Island - Mobile" full control of the device).
-4. Tap "Activate the Accessibility services" → **Data Destruction Settings** → check **Wipe Data**, **Hide App**, **Clear Itself**, and **Clear App Data**.
-5. Tap "Activate the Accessibility services" → **Triggers Settings** → check **Duress Password**; for **Prevent Brute Force** choose **With Admin Rights**, and set **Wrong Attempts** to **3**.
-6. Beyond these, you can configure any other options Android AntiForensic Tools provides.
-7. Create a login password instead of a PIN, then configure AirGap Vault.
 
 - **AirGap Vault** — open-source air-gapped wallet app (airgap.it). It holds the private key and secret recovery phrase on a dedicated offline phone, signs transactions via QR codes, and never connects to a network. Key generation mixes the hardware RNG with audio/video/touch/accelerometer entropy and supports physical dice and coin rolls.
 - **Dhizuku** — open-source Device Owner broker (`com.rosan.dhizuku`). Android normally lets only one app hold Device Owner privileges; Dhizuku shares that privilege with other apps, which is what lets AFTools wipe the device.
@@ -102,7 +90,6 @@ s4/
 ├─ LICENSE                   # GNU GPL v3.0 (only)
 ├─ CONTRIBUTING.md           # how to contribute and how to run the checks
 ├─ Makefile                  # build / test / install / screenshot helpers
-├─ airgap/                   # one-shot phone provisioning (airgap.sh, apps.json, packages.txt)
 ├─ .github/workflows/ci.yml  # CI: unit + lint + build and instrumented tests (emulator)
 ├─ tools/
 │  ├─ start-emulator.sh      # boots the s4_dev AVD when no device is connected
@@ -143,7 +130,7 @@ Prerequisites: an Android SDK with platform 37 and NDK `29.0.14206865`, and a JD
 | `make screens` / `make screens-dark` | capture light / dark screenshots |
 | `make emulator` / `make emulator-stop` | boot / kill the `s4_dev` AVD |
 
-You can also call the wrapper directly, e.g. `./gradlew :app:assembleDebug` or `./gradlew :app:testDebugUnitTest`. Device-requiring targets prefer a physical phone and only boot the emulator when none is connected. The phone is hardened end-to-end by `airgap/airgap.sh`, which also installs S4 from its `airgap/apps.json` entry.
+You can also call the wrapper directly, e.g. `./gradlew :app:assembleDebug` or `./gradlew :app:testDebugUnitTest`. Device-requiring targets prefer a physical phone and only boot the emulator when none is connected.
 
 ## Testing
 
@@ -154,7 +141,6 @@ You can also call the wrapper directly, e.g. `./gradlew :app:assembleDebug` or `
 
 - `about.md` — the user manual: who the app is for, what it solves, and how to use it in plain language.
 - `user-guide.md` — a step-by-step, screenshot-driven walkthrough of every screen.
-- `airgap/README.md` — how to prepare the laptop, the phone, and the provisioning script.
 - `docs/auditing-s4-defensive.md` — a read-only checklist for a defensive audit: each protection, and the test, setting or line of code that shows it.
 
 ## License
