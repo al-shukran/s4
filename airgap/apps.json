@@ -24,9 +24,9 @@
     "checksum": "sha256:50b3b01b8c76f0f9a7ffa8da72ccbbdeb660186fbb59b2ed848c7a04fb03e222"
   },
   {
-    "name": "Airgate v0.1.3",
+    "name": "Airgate v0.1.4",
     "pkg": "com.airgate",
-    "url": "https://github.com/al-shukran/airgate/releases/download/v0.1.3/airgate-v0.1.3-release.apk",
-    "checksum": "sha256:589d88b84462565599921ce5f7e180a2fa71d0c250d3e19ecc373cb33c59c386"
+    "url": "https://github.com/al-shukran/airgate/releases/download/v0.1.4/airgate-v0.1.4-release.apk",
+    "checksum": "sha256:2396b1d110ad8fbe48f6c6b6f3a6cacf9c56ae8cadde09a45cdee64f9251e09d"
   }
 ]

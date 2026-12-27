@@ -155,6 +155,7 @@ You can also call the wrapper directly, e.g. `./gradlew :app:assembleDebug` or `
 - `about.md` — the user manual: who the app is for, what it solves, and how to use it in plain language.
 - `user-guide.md` — a step-by-step, screenshot-driven walkthrough of every screen.
 - `airgap/README.md` — how to prepare the laptop, the phone, and the provisioning script.
+- `docs/auditing-s4-defensive.md` — a read-only checklist for a defensive audit: each protection, and the test, setting or line of code that shows it.
 
 ## License
 
