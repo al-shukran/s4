@@ -462,9 +462,9 @@ A path passes only when every check in its row passes. One failed check fails th
 | No network and no backup of secrets | `app/src/main/AndroidManifest.xml`, `app/src/main/res/xml/` | AND-01, AND-02, AND-03, AND-04, AND-05, AND-06, AND-07, AND-08, AND-09, AND-10, REL-05, REL-08 | AND-01, AND-04, AND-09, REL-05 (R1), REL-08 (R3) |
 | The published APK is the signed one, and provisioning installs only pinned APKs | `.github/workflows/release.yml`, `tools/release/`, `airgap/airgap.sh`, `airgap/apps.json` | REL-01, REL-02, REL-03, REL-04, REL-05, REL-06, REL-07, REL-08, REL-09, PRO-01, PRO-02, PRO-03, PRO-04, PRO-05, PRO-06, PRO-07, PRO-08, SUP-01, SUP-05, SUP-07, GOV-04, GOV-05, GOV-06, GOV-07 | REL-05, REL-06, SUP-01, SUP-05, SUP-07, PRO-01, PRO-02, PRO-03 (R1), REL-08 (R3) |
 
-### 6.3 Checks the Earlier Checklist Lacks
+### 6.3 Checks That Are Easy to Leave Out
 
-An earlier checklist, kept outside this repository, asked mainly how a secret could leave the app. These rows have no counterpart in it.
+An audit that asks only how a secret could leave the app misses these rows. The table says what each group adds.
 
 | Checks | What they add |
 |---|---|
