@@ -1,6 +1,6 @@
 # S4 — The paper backup for your self-destructing wallet phone
 
-Your crypto wallet lives on a dedicated phone that is designed to erase itself under pressure: if someone enters the wrong password three times, or enters the duress password, the phone wipes itself completely. That is a powerful protection — but it means the phone can never be the only place your wallet's recovery phrase exists. S4's job is to make a backup that lives on paper, and to make sure you (or your family) can rebuild the wallet from that paper decades from now, without this app and without any technical knowledge.
+Your crypto wallet lives on a dedicated phone that is designed to erase itself under pressure: if someone enters the wrong password three times, or enters the duress password, the phone wipes itself completely. That is a powerful protection — but it means the phone can never be the only place your wallet's recovery phrase exists. S4's job is to make a backup that lives on paper, and to make sure you (or your family) can rebuild the wallet from that paper decades from now, without this app and without any technical knowledge. This repository does not set up or check that wipe, and S4 itself does not wipe the phone.
 
 ## Who this is for
 
