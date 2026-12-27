@@ -219,6 +219,9 @@ internal class PinStore(
                 writeThrottle(cleared)
                 return cleared
             }
+            // Without this, each app start in the new boot would count from
+            // the clock value of the earlier boot again (#85).
+            if (stored.lockoutUntil > 0L && clock.isAnchorFromEarlierBoot()) writeThrottle(stored)
             return stored
         }
         ProtectedPrefsStore.markTampered()

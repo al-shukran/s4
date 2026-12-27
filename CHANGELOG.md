@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Step 3 of the Recovery Guide named a "Raw Entropy" tab that iancoleman.io/bip39 does not have. It now names the page's controls: tick "Show entropy details", paste the hex into "Entropy", click "Hex" (the page reads a hex value made only of digits as base 10 otherwise) and keep Mnemonic Length at "Use Raw Entropy (3 words per 32 bits)".
 - The PIN lockout can no longer be reset by deleting its record or putting back an earlier copy of it. A missing, edited or earlier record, or an edited clock record, now locks for 24 hours instead of 30 seconds. The first start after the update converts the existing record once and keeps its count. Limits are in `SECURITY.md`.
 
+### Fixed
+- After a reboot, a running PIN lockout no longer starts again from its full remaining time each time the app is closed and opened. The time that has passed since the app was first opened after the reboot stays counted.
+
 ## [0.2.1] - 2026-12-20
 
 ### Security

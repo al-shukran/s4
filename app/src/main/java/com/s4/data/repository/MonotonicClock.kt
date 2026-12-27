@@ -75,6 +75,17 @@ internal class MonotonicClock(
         return maxOf(floorProvider(), a + (elapsed - e))
     }
 
+    /**
+     * True when the stored anchor was taken at a later `elapsedRealtime` than
+     * now, so in an earlier boot. Until it is stored again, a new instance
+     * cannot tell how much of this boot has passed since.
+     */
+    @Synchronized
+    fun isAnchorFromEarlierBoot(): Boolean {
+        val stored = persistedAnchor() ?: return false
+        return elapsedRealtimeProvider() < stored.second
+    }
+
     /** Persists the current reading; returns false when the write failed. */
     @Synchronized
     fun persistNow(): Boolean {
