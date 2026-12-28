@@ -259,20 +259,35 @@ class RecoveryGuideTest {
 
     // S4-54-05: the guide sends the reader to web pages and pip, so it says to
     // download on an online computer and do every step on one with no network.
-    // Checked on 2026-12-22 with the network blocked for every command after
-    // the download (macOS sandbox-exec, deny network*): the pip install line
-    // installs shamir-mnemonic 0.3.0, click and mnemonic 0.21 from the
-    // pip download folder; shamir recover and the step 3 and step 4 commands,
-    // run as written, then restore S4 shares of every seed length. Both web
-    // pages load every script inline (no external src), and the bip39 page
-    // itself says to save it for offline use. Pinned word for word.
+    // #74: stock macOS has no python or pip command, and stock Ubuntu has no
+    // pip and refuses installs outside a virtual environment, so both computers
+    // use a venv. Checked on 2026-12-29 by typing every command line of the
+    // guide as printed, on macOS (/usr/bin/python3 3.9.6, PATH=/usr/bin:/bin,
+    // zsh) and Ubuntu 26.04 (bash), with the network blocked from the install
+    // on (sandbox-exec deny network*, docker --network none): shamir recover
+    // and the step 3 and step 4 commands restore 12 and 24 word seeds. The
+    // Windows names were not run. Both web pages load every script inline (no
+    // external src), and the bip39 page itself says to save it for offline use.
+    // Pinned word for word.
+    private val venvChecked = "   python3 -m venv s4-venv\n   . s4-venv/bin/activate\n"
     private val offlineChecked =
-        "Work offline. On a computer with internet, save the web pages iancoleman.io/slip39 and iancoleman.io/bip39 " +
-            "(in the browser: Save As), or download the Python tools:\n" +
-            "   pip download \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21 -d s4-tools\n" +
-            "Copy them to a computer with no network connection and do every step below there. " +
-            "Install the Python tools there with:\n" +
-            "   pip install --no-index --find-links s4-tools \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21\n\n"
+        "Work offline. The computer that downloads and the computer with no network connection both need " +
+            "Python 3.9 or newer (step 4 needs it even if you use the web pages). On Ubuntu or Debian, venv is a " +
+            "separate package: install it on both while they are online:\n" +
+            "   sudo apt update && sudo apt install python3-venv\n" +
+            "Before you disconnect the offline computer, check that python3 -m venv s4-venv works on it. " +
+            "On Windows, use Command Prompt, type py instead of python3 and s4-venv\\Scripts\\activate instead of " +
+            ". s4-venv/bin/activate.\n" +
+            "On a computer with internet, save the web pages iancoleman.io/slip39 and iancoleman.io/bip39 " +
+            "(in the browser: Save As), and download the Python tools:\n" +
+            venvChecked +
+            "   pip download \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21 click==8.1.8 colorama==0.4.6 -d s4-tools\n" +
+            "Copy the pages and the s4-tools folder to a computer with no network connection and do every step " +
+            "below there. Install the Python tools there, from the folder that holds s4-tools:\n" +
+            venvChecked +
+            "   pip install --no-index --find-links s4-tools " +
+            "\"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21 click==8.1.8 colorama==0.4.6\n" +
+            "Type the commands in the steps below in that same window.\n\n"
 
     @Test
     fun everyGuide_saysToWorkOfflineBeforeTheSteps() {
@@ -287,8 +302,9 @@ class RecoveryGuideTest {
     @Test
     fun everyCommand_isPinnedAndKeepsSecretsOffTheCommandLine() {
         val checkedPip = setOf(
-            "pip download \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21 -d s4-tools",
-            "pip install --no-index --find-links s4-tools \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21",
+            "pip download \"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21 click==8.1.8 colorama==0.4.6 -d s4-tools",
+            "pip install --no-index --find-links s4-tools " +
+                "\"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21 click==8.1.8 colorama==0.4.6",
         )
         for ((name, text) in allGuides()) {
             val pip = Regex("pip (install|download)[^\\n]*").findAll(text).map { it.value.trimEnd() }.toList()

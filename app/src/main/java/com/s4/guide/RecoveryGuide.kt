@@ -47,17 +47,41 @@ object RecoveryGuide {
     private const val BIP39_TOOL = "iancoleman.io/bip39"
     private const val SLIP39_TOOL = "iancoleman.io/slip39"
 
-    /** The pinned Python packages: shamir recover (step 1) and mnemonic (steps 3 and 4). */
-    private const val PY_PACKAGES = "\"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21"
+    /**
+     * The pinned Python packages: shamir recover (step 1) and mnemonic (steps 3
+     * and 4). click and colorama are pinned so that what one computer downloads
+     * installs on another: click 8.2 and later need Python 3.10 (macOS
+     * /usr/bin/python3 is 3.9), and click asks for colorama on Windows only, so
+     * a download on macOS or Linux would leave it out.
+     */
+    private const val PY_PACKAGES = "\"shamir-mnemonic[cli]==0.3.0\" mnemonic==0.21 click==8.1.8 colorama==0.4.6"
+
+    /**
+     * A virtual environment has python and pip on every system, and installs
+     * where the system Python refuses to (PEP 668).
+     */
+    private const val VENV =
+        "   python3 -m venv s4-venv\n" +
+            "   . s4-venv/bin/activate\n"
 
     /** Download online, then work on a computer with no network connection. */
     private const val OFFLINE =
-        "Work offline. On a computer with internet, save the web pages $SLIP39_TOOL and $BIP39_TOOL " +
-            "(in the browser: Save As), or download the Python tools:\n" +
+        "Work offline. The computer that downloads and the computer with no network connection both need " +
+            "Python 3.9 or newer (step 4 needs it even if you use the web pages). On Ubuntu or Debian, venv is a " +
+            "separate package: install it on both while they are online:\n" +
+            "   sudo apt update && sudo apt install python3-venv\n" +
+            "Before you disconnect the offline computer, check that python3 -m venv s4-venv works on it. " +
+            "On Windows, use Command Prompt, type py instead of python3 and s4-venv\\Scripts\\activate instead of " +
+            ". s4-venv/bin/activate.\n" +
+            "On a computer with internet, save the web pages $SLIP39_TOOL and $BIP39_TOOL (in the browser: Save As), " +
+            "and download the Python tools:\n" +
+            VENV +
             "   pip download $PY_PACKAGES -d s4-tools\n" +
-            "Copy them to a computer with no network connection and do every step below there. " +
-            "Install the Python tools there with:\n" +
-            "   pip install --no-index --find-links s4-tools $PY_PACKAGES\n\n"
+            "Copy the pages and the s4-tools folder to a computer with no network connection and do every step " +
+            "below there. Install the Python tools there, from the folder that holds s4-tools:\n" +
+            VENV +
+            "   pip install --no-index --find-links s4-tools $PY_PACKAGES\n" +
+            "Type the commands in the steps below in that same window.\n\n"
 
     /** Step 1's tools and warnings; the caller appends the passphrase note. */
     private const val STEP1_TOOLS =

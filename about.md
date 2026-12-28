@@ -34,10 +34,18 @@ RECOVERY GUIDE — keep this with your shares.
 
 This wallet's seed was split into <N> shares; any <T> are needed. The shares are SLIP-39 mnemonic shares (real words, not hex).
 
-Work offline. On a computer with internet, save the web pages iancoleman.io/slip39 and iancoleman.io/bip39 (in the browser: Save As), or download the Python tools:
-   pip download "shamir-mnemonic[cli]==0.3.0" mnemonic==0.21 -d s4-tools
-Copy them to a computer with no network connection and do every step below there. Install the Python tools there with:
-   pip install --no-index --find-links s4-tools "shamir-mnemonic[cli]==0.3.0" mnemonic==0.21
+Work offline. The computer that downloads and the computer with no network connection both need Python 3.9 or newer (step 4 needs it even if you use the web pages). On Ubuntu or Debian, venv is a separate package: install it on both while they are online:
+   sudo apt update && sudo apt install python3-venv
+Before you disconnect the offline computer, check that python3 -m venv s4-venv works on it. On Windows, use Command Prompt, type py instead of python3 and s4-venv\Scripts\activate instead of . s4-venv/bin/activate.
+On a computer with internet, save the web pages iancoleman.io/slip39 and iancoleman.io/bip39 (in the browser: Save As), and download the Python tools:
+   python3 -m venv s4-venv
+   . s4-venv/bin/activate
+   pip download "shamir-mnemonic[cli]==0.3.0" mnemonic==0.21 click==8.1.8 colorama==0.4.6 -d s4-tools
+Copy the pages and the s4-tools folder to a computer with no network connection and do every step below there. Install the Python tools there, from the folder that holds s4-tools:
+   python3 -m venv s4-venv
+   . s4-venv/bin/activate
+   pip install --no-index --find-links s4-tools "shamir-mnemonic[cli]==0.3.0" mnemonic==0.21 click==8.1.8 colorama==0.4.6
+Type the commands in the steps below in that same window.
 
 To recover the wallet:
 
