@@ -19,11 +19,16 @@ package com.s4.ui
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /** Static guards for UI wiring that JVM unit tests cannot compose. */
 class SourceGuardsTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
 
     private val mainSources: File =
         listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
@@ -37,7 +42,7 @@ class SourceGuardsTest {
     fun errorBannerIsNeverCalledConditionally() {
         val offenders = mutableListOf<String>()
         mainSources.walkTopDown().filter { it.extension == "kt" }.forEach { file ->
-            val lines = file.readLines()
+            val lines = code(file).lines()
             lines.forEachIndexed { i, line ->
                 if (!line.contains("ErrorBanner(") || line.contains("fun ErrorBanner")) return@forEachIndexed
                 val previous = lines.subList(0, i).lastOrNull { it.isNotBlank() }?.trim().orEmpty()
@@ -85,11 +90,11 @@ class SourceGuardsTest {
     @Test
     fun settingsPinScreenUsesThePinChangeDecision() {
         val pin = File(mainSources, "com/s4/ui/pin")
-        val screen = File(pin, "PinManagementScreen.kt").readText()
+        val screen = code(File(pin, "PinManagementScreen.kt"))
         assertTrue(screen.contains("decidePinChangeSubmit(repository, mode,"))
         assertTrue(!screen.contains("isPinSet()"))
         assertTrue(screen.contains("if (isChange) \"\" else PIN_REPLACE_WARNING"))
-        assertTrue(File(pin, "AuthPinScreen.kt").readText().contains("reProvisionMode -> PIN_REPLACE_WARNING"))
+        assertTrue(code(File(pin, "AuthPinScreen.kt")).contains("reProvisionMode -> PIN_REPLACE_WARNING"))
     }
 
     /**
@@ -98,11 +103,95 @@ class SourceGuardsTest {
      */
     @Test
     fun navControllerOutlivesThePinGate() {
-        val main = File(mainSources, "com/s4/MainActivity.kt").readText()
+        val main = code(File(mainSources, "com/s4/MainActivity.kt"))
         val controller = main.indexOf("rememberNavController()")
         val gate = main.indexOf("if (!isUnlocked)")
         assertTrue("both must exist", controller >= 0 && gate >= 0)
         assertTrue("rememberNavController() must come before the lock gate", controller < gate)
+    }
+
+    private val importAlias = Regex("""(?m)^import\s+(?:\w+\.)*(\w+)\s+as\s+(\w+)""")
+
+    /**
+     * The Kotlin of [file] as the guards match it: comments and the text of
+     * string and character literals blanked, line breaks kept, and each import
+     * alias replaced by the name it stands for.
+     */
+    private fun code(file: File): String {
+        val source = file.readText()
+        val out = StringBuilder(source)
+        var i = 0
+        while (i < source.length) {
+            var from = i
+            val to: Int
+            when {
+                source.startsWith("//", i) -> {
+                    i = source.indexOf('\n', i).takeIf { it >= 0 } ?: source.length
+                    to = i
+                }
+                source.startsWith("/*", i) -> {
+                    i = commentEnd(source, i)
+                    to = i
+                }
+                source[i] == '"' || source[i] == '\'' -> {
+                    i = literalEnd(source, i)
+                    // The quotes stay, so "" still reads as an empty string.
+                    from++
+                    to = i - 1
+                }
+                else -> {
+                    i++
+                    continue
+                }
+            }
+            for (j in from until to) if (out[j] != '\n') out.setCharAt(j, ' ')
+        }
+        return importAlias.findAll(out).fold(out.toString()) { text, alias ->
+            val (name, other) = alias.destructured
+            text.replace(Regex("""\b$other\b"""), name)
+        }
+    }
+
+    /** The index after the block comment that opens at [start]; Kotlin comments nest. */
+    private fun commentEnd(source: String, start: Int): Int {
+        var depth = 0
+        var i = start
+        do {
+            when {
+                source.startsWith("/*", i) -> { depth++; i += 2 }
+                source.startsWith("*/", i) -> { depth--; i += 2 }
+                else -> i++
+            }
+        } while (depth > 0 && i < source.length)
+        return i
+    }
+
+    /** The index after the string or character literal that opens at [start], templates included. */
+    private fun literalEnd(source: String, start: Int): Int {
+        val raw = source.startsWith("\"\"\"", start)
+        val quote = if (raw) "\"\"\"" else source[start].toString()
+        var i = start + quote.length
+        var braces = 0
+        while (i < source.length) {
+            val c = source[i]
+            if (braces > 0) {
+                if (c == '"' || c == '\'') {
+                    i = literalEnd(source, i)
+                    continue
+                }
+                if (c == '{') braces++
+                if (c == '}') braces--
+            } else if (source.startsWith(quote, i) && !(raw && source.startsWith("\"", i + 3))) {
+                return i + quote.length
+            } else if (c == '\\' && !raw) {
+                i++
+            } else if (source.startsWith("\${", i)) {
+                braces++
+                i++
+            }
+            i++
+        }
+        return source.length
     }
 
     /** The argument list of every call to [function] in [text]. */
@@ -136,9 +225,9 @@ class SourceGuardsTest {
         val offenders = mainSources.walkTopDown()
             .filter { it.extension == "kt" && !it.path.startsWith(pinDir.path) }
             .flatMap { file ->
-                val text = file.readText()
+                val text = code(file)
                 listOf("OutlinedTextField", "BasicTextField", " TextField", "ClearAirField").flatMap { calls(text, it) }
-                    .filter { !it.contains("resumeCodeInput") && !it.contains("keyboardOptions = SecretKeyboardOptions") }
+                    .filter { !it.contains("value = resumeCode,") && !it.contains("keyboardOptions = SecretKeyboardOptions") }
                     // The kit field declares the parameter and passes it on; its callers are checked.
                     .filter { file.name != "ClearAirField.kt" || !(it.contains("keyboardOptions = keyboardOptions") || it.contains("keyboardOptions: KeyboardOptions")) }
                     .map { "${file.name}: ${it.lineSequence().first()}" }
@@ -170,11 +259,11 @@ class SourceGuardsTest {
     @Test
     fun secretCopyButtonsAreTouchOnly() {
         val copiers = mainSources.walkTopDown()
-            .filter { it.extension == "kt" && it.name != "SecretClipboard.kt" && it.readText().contains("SecretClipboard.copy(") }
+            .filter { it.extension == "kt" && it.name != "SecretClipboard.kt" && code(it).contains("SecretClipboard.copy(") }
             .toList()
         assertTrue("found ${copiers.size} copy screens", copiers.size >= 2)
         val offenders = copiers.filter { file ->
-            calls(file.readText(), "ActionButton").none { Regex("""touchOnly\s*=\s*true""").containsMatchIn(it) }
+            calls(code(file), "ActionButton").none { Regex("""touchOnly\s*=\s*true""").containsMatchIn(it) }
         }.map { it.name }
         assertTrue("Secret copy buttons must pass touchOnly = true: $offenders", offenders.isEmpty())
     }
@@ -182,7 +271,7 @@ class SourceGuardsTest {
     /** #28: every Keystore key S4 generates needs an unlocked phone. */
     @Test
     fun everyGeneratedKeyIsBoundToAnUnlockedPhone() {
-        val keystore = File(mainSources, "com/s4/data/crypto/KeystoreManager.kt").readText()
+        val keystore = code(File(mainSources, "com/s4/data/crypto/KeystoreManager.kt"))
         val specs = keystore.split("KeyGenParameterSpec.Builder(").drop(1).map { it.substringBefore(".build()") }
         assertTrue("found ${specs.size} key specs", specs.size >= 2)
         assertTrue("every key spec must call bindToUnlockedDevice()", specs.all { it.contains(".bindToUnlockedDevice()") })
@@ -192,13 +281,13 @@ class SourceGuardsTest {
     /** #28, GHSA-3q5x-qqr4-5g5h: the app wiring that the JVM tests cannot run. */
     @Test
     fun appWiringResetsSessionKeysAndSweepsAtUnlock() {
-        val main = File(mainSources, "com/s4/MainActivity.kt").readText()
+        val main = code(File(mainSources, "com/s4/MainActivity.kt"))
         assertTrue("a PIN reset deletes the session keys", main.contains("sessionRepository.resetForNewPin()"))
         assertEquals("both PIN screens get that reset", 2, main.split("eraseSessions = eraseSessions,").size - 1)
         assertTrue("old keys are migrated at start", main.contains("KeyMigration.migrateLegacyKeys("))
         assertTrue("expired sessions are erased at unlock", main.contains("sessionRepository.sweepExpired()"))
         for (receiver in listOf("SessionExpiryReceiver.kt", "SessionBootReceiver.kt")) {
-            val text = File(mainSources, "com/s4/data/session/$receiver").readText()
+            val text = code(File(mainSources, "com/s4/data/session/$receiver"))
             assertTrue("$receiver must go through SessionScrub", text.contains("SessionScrub.run(context)"))
         }
     }
@@ -206,7 +295,7 @@ class SourceGuardsTest {
     /** The clipboard deadline must count the time the phone sleeps. */
     @Test
     fun clipboardDeadlineCountsSleep() {
-        val text = File(mainSources, "com/s4/ui/SecretClipboard.kt").readText()
+        val text = code(File(mainSources, "com/s4/ui/SecretClipboard.kt"))
         assertTrue(text.contains("SystemClock.elapsedRealtime() + CLEAR_AFTER_MS"))
     }
 
@@ -233,6 +322,25 @@ class SourceGuardsTest {
         return text.substring(start, end)
     }
 
+    /** Each call under [root] that opens a window, and whether its content has ShieldDialogWindow(). */
+    private fun windows(root: File): List<Pair<String, Boolean>> {
+        val files = root.walkTopDown().filter { it.extension == "kt" }.map { it.name to code(it) }.toList()
+        val declared = files.flatMap { (_, text) -> Regex("""\bfun (\w+)\(""").findAll(text).map { it.groupValues[1] } }.toSet()
+        return files.flatMap { (name, text) ->
+            windowCall.findAll(text).filter { it.groupValues[1] !in declared }.map { call ->
+                val line = text.substring(0, call.range.first).count { it == '\n' } + 1
+                val content = argumentsAndLambda(text, call.range.last + 1)
+                // A window opened inside shields itself only, so its content does not count here.
+                val own = windowCall.findAll(content).fold(content) { rest, inner ->
+                    rest.replace(inner.value + argumentsAndLambda(content, inner.range.last + 1), "")
+                }
+                "$name:$line: ${call.value}" to ("ShieldDialogWindow()" in own)
+            }
+        }
+    }
+
+    private fun unshielded(windows: List<Pair<String, Boolean>>) = windows.filterNot { it.second }.map { it.first }
+
     /**
      * #14, #26: a dialog, popup, menu or sheet is its own window, which the
      * activity's shield does not cover, so each call that opens one has
@@ -242,17 +350,69 @@ class SourceGuardsTest {
      */
     @Test
     fun everySeparateWindowIsShielded() {
-        val files = mainSources.walkTopDown().filter { it.extension == "kt" }.map { it.name to it.readText() }.toList()
-        val declared = files.flatMap { (_, text) -> Regex("""\bfun (\w+)\(""").findAll(text).map { it.groupValues[1] } }.toSet()
-        val windows = files.flatMap { (name, text) ->
-            windowCall.findAll(text).filter { it.groupValues[1] !in declared }.map { call ->
-                val line = text.substring(0, call.range.first).count { it == '\n' } + 1
-                "$name:$line: ${call.value}" to argumentsAndLambda(text, call.range.last + 1)
-            }
-        }
+        val windows = windows(mainSources)
         assertTrue("found no call that opens a window", windows.isNotEmpty())
-        val offenders = windows.filter { (_, content) -> "ShieldDialogWindow()" !in content }.map { it.first }
+        val offenders = unshielded(windows)
         assertTrue("Call ShieldDialogWindow() in the content of:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
+    /** What the window guard reports for a temporary source file that holds [source]. */
+    private fun reported(source: String): List<String> {
+        temp.newFile("Case.kt").writeText(source.trimIndent())
+        return unshielded(windows(temp.root))
+    }
+
+    @Test
+    fun windowGuardReportsAnAliasedWindowCall() {
+        val source = """
+            import androidx.compose.ui.window.Dialog as Win
+
+            fun Screen() {
+                Win(onDismissRequest = {}) { Body() }
+            }
+        """
+        assertEquals(listOf("Case.kt:4: Dialog"), reported(source))
+    }
+
+    @Test
+    fun windowGuardIgnoresAShieldNamedInACommentOrString() {
+        val source = """
+            fun Screen() {
+                Dialog(onDismissRequest = {}) {
+                    // ShieldDialogWindow()
+                    /* outer /* inner */ ShieldDialogWindow() */
+                    Text("ShieldDialogWindow() ${'$'}{label("ShieldDialogWindow()")}")
+                }
+            }
+        """
+        assertEquals(listOf("Case.kt:2: Dialog"), reported(source))
+    }
+
+    @Test
+    fun windowGuardReportsADialogShieldedOnlyByThePopupInside() {
+        val source = """
+            fun Screen() {
+                Dialog(onDismissRequest = {}) {
+                    Popup { ShieldDialogWindow() }
+                }
+            }
+        """
+        assertEquals(listOf("Case.kt:2: Dialog"), reported(source))
+    }
+
+    @Test
+    fun windowGuardAcceptsAWindowAndAPopupThatEachShieldThemselves() {
+        val source = """
+            import androidx.compose.ui.window.Dialog as Win
+
+            fun Screen() {
+                Win(onDismissRequest = { log("}") }) {
+                    ShieldDialogWindow() // the dialog's own )
+                    Popup { ShieldDialogWindow() }
+                }
+            }
+        """
+        assertEquals(emptyList<String>(), reported(source))
     }
 
     /**
@@ -265,7 +425,7 @@ class SourceGuardsTest {
     fun secretWordsAreNeverClippedToOneLine() {
         val offenders = mutableListOf<String>()
         mainSources.walkTopDown().filter { it.extension == "kt" }.forEach { file ->
-            val text = file.readText()
+            val text = code(file)
             Regex("""\bText\(""").findAll(text).forEach { match ->
                 var depth = 0
                 var end = match.range.last
@@ -282,19 +442,19 @@ class SourceGuardsTest {
             }
         }
         assertTrue("Word text must not be clipped to one line:\n" + offenders.joinToString("\n"), offenders.isEmpty())
-        val restore = File(mainSources, "com/s4/ui/RestoreScreen.kt").readText()
+        val restore = code(File(mainSources, "com/s4/ui/RestoreScreen.kt"))
         assertTrue(Regex("""ShareWords\(\s*words = res\.words""").containsMatchIn(restore))
     }
 
     /** #57: the PIN check and the MAC check compare with MessageDigest.isEqual, so a plain equality cannot replace them. */
     @Test
     fun secretComparisonsUseMessageDigestIsEqual() {
-        val pin = File(mainSources, "com/s4/data/crypto/PinManager.kt").readText()
+        val pin = code(File(mainSources, "com/s4/data/crypto/PinManager.kt"))
         assertTrue(
             "PinManager.verifyPin must compare hashes with MessageDigest.isEqual",
             pin.contains("MessageDigest.isEqual(computedHash, expectedHash)"),
         )
-        val prefs = File(mainSources, "com/s4/data/repository/ProtectedPrefsStore.kt").readText()
+        val prefs = code(File(mainSources, "com/s4/data/repository/ProtectedPrefsStore.kt"))
         assertTrue(
             "ProtectedPrefsStore must check the MAC with MessageDigest.isEqual",
             prefs.contains("MessageDigest.isEqual(computed, mac)"),
@@ -304,7 +464,7 @@ class SourceGuardsTest {
     /** Sessions have their own key pair, so a PIN reset deletes only the session keys and keeps the lockout record. */
     @Test
     fun sessionsUseTheirOwnKeyPair() {
-        val repo = File(mainSources, "com/s4/data/repository/SessionRepository.kt").readText()
+        val repo = code(File(mainSources, "com/s4/data/repository/SessionRepository.kt"))
         assertTrue("SessionRepository must use KeystoreManager.forSessions()", repo.contains("KeystoreManager.forSessions()"))
         assertFalse("SessionRepository must not use the PIN key pair", repo.contains("forPin()"))
     }
@@ -312,12 +472,12 @@ class SourceGuardsTest {
     /** #35: the boot receiver also runs on a clock change, so a clock set back erases sessions before a reboot hides it. */
     @Test
     fun theBootReceiverAlsoRunsOnClockChanges() {
-        val receiver = File(mainSources, "com/s4/data/session/SessionBootReceiver.kt").readText()
+        val receiver = code(File(mainSources, "com/s4/data/session/SessionBootReceiver.kt"))
         assertTrue(
             "SessionBootReceiver must run on ACTION_TIME_CHANGED",
             Regex("""action\s*!=\s*Intent\.ACTION_TIME_CHANGED""").containsMatchIn(receiver),
         )
-        val manifest = File(mainSources.parentFile, "AndroidManifest.xml").readText()
+        val manifest = File(mainSources.parentFile, "AndroidManifest.xml").readText().replace(Regex("""<!--[\s\S]*?-->"""), "")
         assertTrue(
             "the SessionBootReceiver must be registered for android.intent.action.TIME_SET",
             Regex("""SessionBootReceiver"[\s\S]*?android\.intent\.action\.TIME_SET[\s\S]*?</receiver>""").containsMatchIn(manifest),
