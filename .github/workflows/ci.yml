@@ -7,6 +7,7 @@ on:
     branches: [master]
     paths:
       - 'app/**'
+      - 'docs/auditing-s4-defensive.md' # a unit test runs its self-check
       - 'gradle/**'
       - 'gradle.properties'
       - 'build.gradle.kts'
@@ -51,7 +52,7 @@ jobs:
             git rev-parse --verify --quiet HEAD^2 >/dev/null
             changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- \
               app/ gradle/ gradle.properties build.gradle.kts settings.gradle.kts \
-              settings-gradle.lockfile Makefile tools/ .github/workflows/)
+              settings-gradle.lockfile Makefile tools/ .github/workflows/ docs/auditing-s4-defensive.md)
             [[ -n "$changed" ]] || relevant=false
           fi
           echo "relevant=$relevant" | tee -a "$GITHUB_OUTPUT"

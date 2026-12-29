@@ -84,13 +84,13 @@ push_paths() {  # push_paths <workflow>: the path filter of its push trigger at 
     push && list && /^ +- / { sub(/^ +- /, ""); gsub(/["\047]/, ""); print }'
 }
 run_of() {
-  local wf="$1" p id sha result; local -a paths; paths=()
+  local wf="$1" p id sha result hit; local -a paths; paths=()
   while IFS= read -r p; do paths+=(":(glob)$p"); done < <(push_paths "$wf")
   [ "${#paths[@]}" -gt 0 ] || paths=(.)
   gh run list --workflow "$wf" --branch master --event push --status completed --limit 40 \
     --json databaseId,headSha,conclusion --jq '.[] | [.databaseId, .headSha, .conclusion] | @tsv' |
-    while read -r id sha result; do
-      git diff --quiet "$sha" "$COMMIT" -- "${paths[@]}" && { echo "$id $sha $result"; break; }
+    while read -r id sha result; do  # reads every line: leaving early can fail gh under pipefail
+      if [ -z "$hit" ] && git diff --quiet "$sha" "$COMMIT" -- "${paths[@]}"; then echo "$id $sha $result"; hit=1; fi
     done
 }
 analysed() {
@@ -116,7 +116,7 @@ tests_in() {  # tests_in <Class or Class.test>...
   for n in "$@"; do
     c="${n%%.*}"; t="${n#"$c"}"
     [ -n "$t" ] && re="fun ${t#.}\(" || re='^ *@Test'
-    f="$(git ls-tree -r --name-only "$COMMIT" -- app/src/test app/src/androidTest | grep "/$c\.kt$")"
+    f="$(git ls-tree -r --name-only "$COMMIT" -- app/src/test app/src/androidTest | { grep "/$c\.kt$" || [ $? -eq 1 ]; })"
     [ -n "$f" ] || { echo "$n: no such class"; continue; }
     echo "$n $(git show "$COMMIT:$f" | grep -cE "$re") $(case "$f" in (app/src/androidTest/*) echo emulator ;; (*) echo JVM ;; esac)"
   done
@@ -162,7 +162,8 @@ find_at() {  # find_at <commit> <name>
     unpinned)    re='uses: +[^ .][^ @]*@[0-9a-f]{0,39}([^0-9a-f]|$)'; in=(.github/workflows) ;;
     *) echo "no search named $2" >&2; return 2 ;;
   esac
-  git grep -nE "$re" "$1" -- "${in[@]}" | sed "s/^$1://" | awk '!/^[^:]*\.(kts?|xml|c|h|cpp):[0-9]+: *(\/\/|\/?\*|import |<!--)/'
+  # git grep exits 1 when it finds nothing, which is not an error.
+  { git grep -nE "$re" "$1" -- "${in[@]}" || [ $? -eq 1 ]; } | sed "s/^$1://" | awk '!/^[^:]*\.(kts?|xml|c|h|cpp):[0-9]+: *(\/\/|\/?\*|import |<!--)/'
 }
 s() { find_at "$COMMIT" "$1"; }
 grown() { comm -13 <(find_at "$BASE" "$1" | sed -E 's/:[0-9]+:/:/' | sort -u) <(s "$1" | sed -E 's/:[0-9]+:/:/' | sort -u); }
@@ -561,7 +562,7 @@ done
 rows() { sed '/^## 6\./,/^## 7\./d' "$P" | grep -oE '^\| [A-Z]{3}-[0-9]{2} \|'; }
 rows | sort | uniq -d | sed 's/^/defined twice: /'
 comm -23 <(sed '/^### Revision History/,$d' "$P" | ids) <(rows | ids) | sed 's/^/not defined: /'
-comm -13 <(sed -n '/^### 6\.1/,/^### 6\.2/p' "$P" | ids) <(rows | ids) | grep -v '^LIM' | sed 's/^/not in section 6.1: /'
+comm -13 <(sed -n '/^### 6\.1/,/^### 6\.2/p' "$P" | ids) <(rows | ids) | sed '/^LIM/d; s/^/not in section 6.1: /'
 
 # Every named search exists and runs.
 checks | grep -oE '[Ss]earch `[a-z-]+`' | grep -oE '`[a-z-]+`' | tr -d '`' | sort -u |
