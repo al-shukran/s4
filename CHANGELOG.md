@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - After a reboot, a running PIN lockout no longer starts again from its full remaining time each time the app is closed and opened. The time that has passed since the app was first opened after the reboot stays counted.
+- The Recovery Guide's Python commands stopped on stock macOS, which has no `python` or `pip` command, and on Ubuntu, which has no pip and refuses installs outside a virtual environment. The guide now makes a virtual environment on both computers with `python3 -m venv` (Windows names given), states that both need Python 3.9 or newer and that venv must work on the offline computer before it is disconnected, and pins click 8.1.8 and colorama 0.4.6 so that what one computer downloads installs on the other. The app's monospace text draws no ligatures, so `==` and `--` show as two characters each.
 
 ## [0.2.1] - 2026-12-20
 
