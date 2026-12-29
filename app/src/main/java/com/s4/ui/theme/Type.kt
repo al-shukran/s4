@@ -65,6 +65,8 @@ object S4Type {
         fontSize = size.sp,
         lineHeight = line.sp,
         letterSpacing = tracking.em,
+        // A ligature draws "==" or "--" as one mark, which a hand copy gets wrong.
+        fontFeatureSettings = if (family == mono) "\"liga\" 0, \"calt\" 0" else null,
     )
 
     val display = style(wide, 700, 30.0, 34, -0.03)
