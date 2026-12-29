@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-29
+
+### Changed
+- New Clear Air look on every screen, light and dark: a paper-and-ink palette, the Archivo and JetBrains Mono fonts, and new headers, tab bar, buttons and dialogs. Several titles and labels are now in title case.
+- Split takes the seed phrase one word at a time into a numbered grid, with word suggestions and a help line for the length, the checksum and the first unknown word. A whole phrase can still be pasted.
+- Restore takes shares one at a time as numbered cards with Edit and Remove. Several shares can still be pasted at once, one per line.
+- Share words and the recovered seed phrase are shown in a numbered grid. The PIN screens start at the top of the screen.
+- Releases are built on Linux instead of macOS. Unsigned release builds of the same commit are byte-identical at different checkout paths and SDK locations on the same operating system (see `SECURITY.md`).
+
 ### Removed
 - The phone provisioning scripts and their checks are no longer part of this repository.
 
@@ -16,6 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The PIN lockout can no longer be reset by deleting its record or putting back an earlier copy of it. A missing, edited or earlier record, or an edited clock record, now locks for 24 hours instead of 30 seconds. The first start after the update converts the existing record once and keeps its count. Limits are in `SECURITY.md`.
 
 ### Fixed
+- Seed phrases and shares are split into words at any Unicode whitespace, such as a non-breaking space in pasted text.
+- Restore accepts share words in any letter case, and the Recovery Guide's fingerprint command reads the seed words in any letter case. The passphrase stays case sensitive.
+- `tools/release/verify-release.sh` fails when one of its checks cannot be completed. A copy without its own git checkout, such as a source archive, fails too unless `VERIFY_ALLOW_UNCHECKED_COMMIT=1` is set, and the provenance record then says the commit was not checked.
 - After a reboot, a running PIN lockout no longer starts again from its full remaining time each time the app is closed and opened. The time that has passed since the app was first opened after the reboot stays counted.
 - The Recovery Guide's Python commands stopped on stock macOS, which has no `python` or `pip` command, and on Ubuntu, which has no pip and refuses installs outside a virtual environment. The guide now makes a virtual environment on both computers with `python3 -m venv` (Windows names given), states that both need Python 3.9 or newer and that venv must work on the offline computer before it is disconnected, and pins click 8.1.8 and colorama 0.4.6 so that what one computer downloads installs on the other. The app's monospace text draws no ligatures, so `==` and `--` show as two characters each.
 
