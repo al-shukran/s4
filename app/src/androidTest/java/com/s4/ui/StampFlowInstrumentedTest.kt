@@ -34,7 +34,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -70,6 +70,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StampFlowInstrumentedTest {
 
+    // v2 rule: the legacy rule uses UnconfinedTestDispatcher, which resumes
+    // composition-scope coroutines on the completing background thread; the v2
+    // rule uses StandardTestDispatcher and dispatches them to the main thread.
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
