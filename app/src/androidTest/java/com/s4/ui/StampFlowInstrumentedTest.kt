@@ -34,7 +34,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -70,6 +70,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StampFlowInstrumentedTest {
 
+    // v2 rule: the legacy rule uses UnconfinedTestDispatcher, which resumes
+    // composition-scope coroutines on the completing background thread; the v2
+    // rule uses StandardTestDispatcher and dispatches them to the main thread.
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
@@ -84,10 +87,10 @@ class StampFlowInstrumentedTest {
     @Before
     fun clearStateAndUnlock() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        // Delete the pref files outright so no state survives from manual testing
-        // or a previous test (clear() on the cached instance is not enough).
-        ctx.deleteSharedPreferences("s4_secure_prefs")
-        ctx.deleteSharedPreferences(stampPrefsName)
+        // Clear through the shared instances: deleting the files would orphan the
+        // activity's already-open instance and let it write stale state back.
+        ctx.getSharedPreferences("s4_secure_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        ctx.getSharedPreferences(stampPrefsName, Context.MODE_PRIVATE).edit().clear().commit()
 
         val pm = PinManager()
         val salt = pm.generateSalt()
@@ -431,6 +434,10 @@ class StampFlowInstrumentedTest {
         button.performClick()
         composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         Thread.sleep(5_000)
+        // The v2 dispatcher queues the continuation resumed after
+        // withContext(Dispatchers.Default) on the test scheduler; pump it while
+        // the activity is still stopped so the production timing holds.
+        composeRule.mainClock.advanceTimeByFrame()
         composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
 
         waitForText("Enter PIN", substring = true)
