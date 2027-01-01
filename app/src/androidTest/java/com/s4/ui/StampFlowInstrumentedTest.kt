@@ -87,10 +87,10 @@ class StampFlowInstrumentedTest {
     @Before
     fun clearStateAndUnlock() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        // Delete the pref files outright so no state survives from manual testing
-        // or a previous test (clear() on the cached instance is not enough).
-        ctx.deleteSharedPreferences("s4_secure_prefs")
-        ctx.deleteSharedPreferences(stampPrefsName)
+        // Clear through the shared instances: deleting the files would orphan the
+        // activity's already-open instance and let it write stale state back.
+        ctx.getSharedPreferences("s4_secure_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        ctx.getSharedPreferences(stampPrefsName, Context.MODE_PRIVATE).edit().clear().commit()
 
         val pm = PinManager()
         val salt = pm.generateSalt()
@@ -434,6 +434,10 @@ class StampFlowInstrumentedTest {
         button.performClick()
         composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         Thread.sleep(5_000)
+        // The v2 dispatcher queues the continuation resumed after
+        // withContext(Dispatchers.Default) on the test scheduler; pump it while
+        // the activity is still stopped so the production timing holds.
+        composeRule.mainClock.advanceTimeByFrame()
         composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
 
         waitForText("Enter PIN", substring = true)
