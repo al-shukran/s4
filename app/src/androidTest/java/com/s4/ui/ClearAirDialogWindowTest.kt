@@ -17,7 +17,7 @@ package com.s4.ui
 
 import android.os.Build
 import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.s4.ui.components.CLEAR_AIR_DIALOG_SURFACE
