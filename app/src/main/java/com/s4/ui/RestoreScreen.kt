@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,10 +49,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -58,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import com.s4.R
 import com.s4.bip39.Bip39
 import com.s4.crypto.Slip39Exception
-import com.s4.crypto.Slip39Wordlist
 import com.s4.ui.components.ActionTone
 import com.s4.ui.components.ClearAirDialog
 import com.s4.ui.components.ClearAirField
@@ -198,6 +206,7 @@ fun RestoreScreen(
                     label        = stringResource(R.string.restore_wallet),
                     loadingLabel = stringResource(R.string.restoring),
                     busy         = busy,
+                    enabled      = shares.canRestore,
                     onClick      = {
                         busy   = true
                         error  = null
@@ -276,6 +285,8 @@ private fun ShareCards(
             FoldedShare(
                 number   = i + 1,
                 words    = words,
+                unknown  = shares.firstUnknownInFolded(i),
+                onFix    = { word -> onChange(shares.fixFolded(i, word)) },
                 onEdit   = { onChange(shares.edit(i)) },
                 onRemove = { onRemove(i) },
             )
@@ -288,11 +299,13 @@ private fun ShareCards(
     }
 }
 
-/** A share that is done: its number, word count, first words, and Edit or Remove. */
+/** A share that is done: its number, word count, first words, any unknown-word help, and actions. */
 @Composable
 private fun FoldedShare(
     number: Int,
     words: List<String>,
+    unknown: Int?,
+    onFix: (Int) -> Unit,
     onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -314,14 +327,28 @@ private fun FoldedShare(
             words.take(3).forEach { WordChip(it) }
             Text("…", style = S4Type.data, color = S4Theme.colors.ink2)
         }
+        val bad = unknown
+        if (bad != null) {
+            RestoreHelpLine(
+                text    = stringResource(R.string.restore_help_unknown, bad + 1, words[bad]),
+                spoken  = stringResource(R.string.restore_help_unknown_spoken, bad + 1),
+                isError = true,
+            )
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            if (bad != null) {
+                TextAction(
+                    label   = stringResource(R.string.fix_word, bad + 1),
+                    onClick = { onFix(bad) },
+                )
+            }
             TextAction(label = stringResource(R.string.restore_edit), onClick = onEdit)
             TextAction(label = stringResource(R.string.restore_remove), onClick = onRemove, tone = ActionTone.Danger)
         }
     }
 }
 
-/** The share being typed: its words as a grid, the Word field, suggestions and Next share. */
+/** The share being typed: its words as a grid, the Word field, suggestions, help and Next share. */
 @Composable
 private fun ActiveShare(
     shares: RestoreShares,
@@ -330,31 +357,41 @@ private fun ActiveShare(
 ) {
     val sharesLabel = stringResource(R.string.shares_label)
     val cursor = shares.draft.length
-    val currentWord = currentTypedWord(shares.draft, cursor)
-    val suggestions = remember(currentWord) {
-        if (currentWord.isEmpty()) emptyList()
-        else Slip39Wordlist.words.filter { it.startsWith(currentWord) }.take(4)
-    }
+    val editing = shares.editing
+    val unknown = shares.firstUnknown
+    val suggestions = remember(shares.draft) { slip39Suggestions(shares.draft) }
     val hint = stringResource(
         if (shares.folded.isEmpty()) R.string.restore_hint_first_share else R.string.restore_hint_next_share,
     )
+    val focus = remember { FocusRequester() }
+
+    // A word loaded back is edited at once: the field takes the focus.
+    LaunchedEffect(editing) {
+        if (editing != null) runCatching { focus.requestFocus() }
+    }
 
     ShareCard(edge = BorderStroke(1.dp, S4Theme.colors.ink3)) {
         ShareHeader(number, stringResource(R.string.share_label_format, number))
         if (shares.active.isNotEmpty()) {
-            ShareWords(words = shares.active, identifierCount = 0)
+            ShareWords(
+                words           = shares.active,
+                identifierCount = 0,
+                unknown         = unknown,
+                editing         = editing,
+                onWordTap       = { onChange(shares.fix(it)) },
+            )
         }
         ClearAirField(
             value          = TextFieldValue(shares.draft, TextRange(cursor)),
             onValueChange  = { onChange(shares.typed(it.text)) },
-            label          = stringResource(R.string.word_label, shares.active.size + 1),
-            supportingText = hint,
+            label          = stringResource(R.string.word_label, shares.wordNumber),
             singleLine     = false,
             minLines       = 1,
             keyboardOptions = SecretKeyboardOptions,
             modifier       = Modifier
                 .secretInputSemantics(stringResource(R.string.secret_hidden_format, sharesLabel))
                 .fillMaxWidth()
+                .focusRequester(focus)
                 .testTag("sharesInput"),
         )
         if (suggestions.isNotEmpty()) {
@@ -371,12 +408,68 @@ private fun ActiveShare(
                 }
             }
         }
+        when {
+            editing != null -> {
+                val text = stringResource(R.string.restore_help_editing, shares.wordNumber)
+                RestoreHelpLine(text = text, spoken = text)
+            }
+            unknown != null -> {
+                val bad = unknown
+                val wordNumber = bad + 1
+                RestoreHelpLine(
+                    text    = stringResource(R.string.restore_help_unknown, wordNumber, shares.active[bad]),
+                    spoken  = stringResource(R.string.restore_help_unknown_spoken, wordNumber),
+                    isError = true,
+                )
+                TextAction(
+                    label   = stringResource(R.string.fix_word, wordNumber),
+                    onClick = { onChange(shares.fix(bad)) },
+                    // The label lines up with the text above it, and the button's own
+                    // padding takes 8 dp of the card's bottom padding.
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val p = measurable.measure(constraints)
+                        layout(p.width, p.height - 8.dp.roundToPx()) { p.place(-12.dp.roundToPx(), 0) }
+                    },
+                )
+            }
+            else -> RestoreHelpLine(text = hint, spoken = hint)
+        }
         if (shares.active.isNotEmpty() || shares.draft.isNotEmpty()) {
             TextAction(
                 label   = stringResource(R.string.restore_next_share),
                 onClick = { onChange(shares.next()) },
             )
         }
+    }
+}
+
+/** The help line under a share: hint, editing line, or unknown-word line (drawn, never spoken). */
+@Composable
+private fun RestoreHelpLine(text: String, spoken: String, isError: Boolean = false) {
+    val colors = S4Theme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                liveRegion = LiveRegionMode.Polite
+            },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (isError) {
+            Icon(
+                imageVector = Icons.Outlined.ErrorOutline,
+                contentDescription = null,
+                tint = colors.rose,
+                modifier = Modifier.padding(top = 1.dp).size(16.dp),
+            )
+        }
+        Text(
+            text,
+            style = S4Type.small,
+            color = if (isError) colors.rose else colors.ink2,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }
 

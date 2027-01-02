@@ -470,6 +470,66 @@ class SourceGuardsTest {
     }
 
     /** #35: the boot receiver also runs on a clock change, so a clock set back erases sessions before a reboot hides it. */
+    /**
+     * #63: the Restore screen wires the three new help strings, unknown and
+     * editing state into the grid, the Restore-enabled gate, accessible
+     * unknown help on active and folded shares, and Fix word N.
+     */
+    @Test
+    fun restoreWiresUnknownWordsAndTapToFix() {
+        val restore = code(File(mainSources, "com/s4/ui/RestoreScreen.kt"))
+        for (name in listOf("restore_help_unknown", "restore_help_unknown_spoken", "restore_help_editing")) {
+            assertTrue("RestoreScreen.kt must use $name", Regex("""R\.string\.$name\b""").containsMatchIn(restore))
+        }
+
+        val gridCalls = calls(restore, "ShareWords")
+        assertTrue(
+            "the active ShareWords passes unknown, editing and onWordTap",
+            gridCalls.any {
+                Regex("""\bunknown\s*=""").containsMatchIn(it) &&
+                    Regex("""\bediting\s*=""").containsMatchIn(it) &&
+                    Regex("""\bonWordTap\s*=""").containsMatchIn(it)
+            },
+        )
+
+        val buttons = calls(restore, "ActionButton")
+        assertTrue(
+            "Restore wallet is enabled only while every committed word is known",
+            buttons.any { Regex("""\benabled\s*=\s*shares\.canRestore\b""").containsMatchIn(it) },
+        )
+
+        assertTrue(
+            "the unknown help line clears its semantics for restore_help_unknown_spoken",
+            restore.contains("clearAndSetSemantics") &&
+                restore.contains("contentDescription = spoken") &&
+                restore.contains("liveRegion = LiveRegionMode.Polite") &&
+                restore.contains("Modifier.clearAndSetSemantics {}"),
+        )
+        val helpCalls = calls(restore, "RestoreHelpLine")
+        assertTrue(
+            "active and folded unknown help use the spoken text without the word",
+            helpCalls.count {
+                Regex("""text\s*=\s*stringResource\(R\.string\.restore_help_unknown\b""").containsMatchIn(it) &&
+                    Regex("""spoken\s*=\s*stringResource\(R\.string\.restore_help_unknown_spoken\b""").containsMatchIn(it)
+            } >= 2,
+        )
+
+        assertTrue(
+            "a folded row opens its share and loads the word for fixing",
+            Regex("""shares\.fixFolded\(""").containsMatchIn(restore),
+        )
+        assertTrue(
+            "folded rows pass their unknown index and fix action",
+            calls(restore, "FoldedShare").any {
+                Regex("""\bunknown\s*=""").containsMatchIn(it) && Regex("""\bonFix\s*=""").containsMatchIn(it)
+            },
+        )
+        assertTrue(
+            "Fix word N is wired on the active card and on a folded row",
+            Regex("""R\.string\.fix_word\b""").findAll(restore).count() >= 2,
+        )
+    }
+
     @Test
     fun theBootReceiverAlsoRunsOnClockChanges() {
         val receiver = code(File(mainSources, "com/s4/data/session/SessionBootReceiver.kt"))
