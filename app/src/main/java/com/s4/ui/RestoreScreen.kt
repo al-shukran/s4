@@ -57,7 +57,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.s4.R
 import com.s4.bip39.Bip39
-import com.s4.crypto.Slip39
 import com.s4.crypto.Slip39Exception
 import com.s4.crypto.Slip39Wordlist
 import com.s4.ui.components.ActionTone
@@ -205,8 +204,7 @@ fun RestoreScreen(
                         result = null
                         scope.launch {
                             try {
-                                val candidates = parseShares(shares.text)
-                                val entropy = withContext(Dispatchers.Default) { combineFirst(candidates) }
+                                val entropy = withContext(Dispatchers.Default) { combineShares(shares.text) }
                                 val words    = Bip39.entropyToMnemonic(entropy)
                                 val fp       = withContext(Dispatchers.Default) {
                                     Bip39.fingerprint(Bip39.deriveSeed(words, passphrase))
@@ -429,44 +427,6 @@ private fun WordChip(word: String) {
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Splits the pasted text into candidate share-sets. SLIP-39 share length
- * depends on the secret size (20/23/27/30/33 words), so every legal length that
- * divides the total word count is tried; the native decoder enforces the real
- * length via the RS1024 checksum. Ambiguous totals (e.g. 60 words = 3×20 or
- * 2×30) are resolved by trying each candidate in [combineFirst].
- */
-private fun parseShares(input: String): List<List<String>> {
-    val words = splitWords(input)
-    require(words.isNotEmpty()) { "enter at least one share" }
-    val lengths = LEGAL_SHARE_WORDS.filter { words.size % it == 0 }
-    require(lengths.isNotEmpty()) {
-        "SLIP-39 shares are 20, 23, 27, 30, or 33 words each — you typed ${words.size} words"
-    }
-    return lengths.sorted().map { words.chunked(it).map { chunk -> chunk.joinToString(" ") } }
-}
-
-/** Combines the first candidate share-set that the native decoder accepts. */
-private fun combineFirst(candidates: List<List<String>>): ByteArray {
-    var lastError: IllegalArgumentException? = null
-    for (shares in candidates) {
-        try {
-            return Slip39.combine(shares)
-        } catch (e: Slip39Exception) {
-            if (lastError !is Slip39Exception) {
-                lastError = e
-            }
-        } catch (e: IllegalArgumentException) {
-            if (lastError == null) {
-                lastError = e
-            }
-        }
-    }
-    throw lastError ?: IllegalArgumentException("invalid shares")
-}
-
-/** Legal SLIP-39 share lengths in words (7 metadata + ceil(bits*8/10)). */
-private val LEGAL_SHARE_WORDS = listOf(20, 23, 27, 30, 33)
 private const val ERROR_NOT_ENOUGH_SHARES = -12
 private const val ERROR_MISMATCHED_SET   = -9
 private const val ERROR_BAD_CHECKSUM     = -2
