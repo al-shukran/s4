@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -90,6 +91,7 @@ fun ShareWords(
     onWordTap: ((Int) -> Unit)? = null,
 ) {
     val colors = S4Theme.colors
+    val currentOnWordTap = rememberUpdatedState(onWordTap)
     val wordWidth = with(LocalDensity.current) { (S4Type.word.fontSize.value * MONO_ADVANCE_EM * LONGEST_WORD).sp.toDp() }
     val indexWidth = with(LocalDensity.current) { (S4Type.wordIndex.fontSize.value * MONO_ADVANCE_EM * 2).sp.toDp() }
     val gap = 8.dp
@@ -122,7 +124,7 @@ fun ShareWords(
                                 )
                                 .then(
                                     if (onWordTap == null) Modifier
-                                    else Modifier.pointerInput(i) { detectTapGestures { onWordTap(i) } },
+                                    else Modifier.pointerInput(i) { detectTapGestures { currentOnWordTap.value?.invoke(i) } },
                                 )
                                 // An unknown word keeps 2 dp more below it for its underline.
                                 .padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = if (bad) 6.dp else 4.dp)
