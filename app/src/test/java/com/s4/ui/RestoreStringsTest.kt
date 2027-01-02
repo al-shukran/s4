@@ -51,7 +51,7 @@ class RestoreStringsTest {
             resources["restore_help_unknown_spoken"],
         )
         assertEquals(
-            "Editing word %1\$d. Space or enter puts it in place.",
+            "Editing word %1\$d. Space or enter puts it back in place.",
             resources["restore_help_editing"],
         )
     }
