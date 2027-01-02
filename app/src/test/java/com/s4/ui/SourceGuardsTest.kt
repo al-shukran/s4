@@ -530,6 +530,29 @@ class SourceGuardsTest {
         )
     }
 
+    /**
+     * #63 review: ShareWords' tap handler reads the latest onWordTap through
+     * rememberUpdatedState, so a re-tap or a tap after Edit/Fix word N never
+     * calls a stale closure holding old share state. Split and Restore both
+     * route their grid taps through ShareWords.
+     */
+    @Test
+    fun shareWordsTapAreaReadsLatestCallback() {
+        val grid = code(File(mainSources, "com/s4/ui/components/ShareWords.kt"))
+        assertTrue(
+            "ShareWords must read the latest onWordTap through rememberUpdatedState",
+            Regex("""rememberUpdatedState\s*\(\s*onWordTap\s*\)""").containsMatchIn(grid),
+        )
+        assertTrue(
+            "the tap gesture must invoke the updated callback state",
+            Regex("""\.value\s*\??\.invoke\(\s*i\s*\)""").containsMatchIn(grid),
+        )
+        assertFalse(
+            "the pointerInput must not call the captured onWordTap directly",
+            Regex("""\bonWordTap\s*\(""").containsMatchIn(grid),
+        )
+    }
+
     @Test
     fun theBootReceiverAlsoRunsOnClockChanges() {
         val receiver = code(File(mainSources, "com/s4/data/session/SessionBootReceiver.kt"))
